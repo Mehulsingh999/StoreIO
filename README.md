@@ -30,7 +30,7 @@ Edit `backend/.env` and uncomment **one** key:
 | Provider | Key | Free Tier |
 |---|---|---|
 | Google Gemini | `GEMINI_API_KEY` | ✅ Yes — get at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
-| Anthropic Claude | `ANTHROPIC_API_KEY` | ❌ Paid — get at [console.anthropic.com](https://console.anthropic.com) |
+| Anthropic Claude | `ANTHROPIC_API_KEY` | ✅ Paid — get at [console.anthropic.com](https://console.anthropic.com) |
 
 ---
 
