@@ -35,6 +35,7 @@ app.use("/api/auth",      require("./routes/auth"));
 app.use("/api/catalog",   require("./routes/catalog"));
 app.use("/api/inventory", require("./routes/inventory"));
 app.use("/api/import",    require("./routes/import"));
+app.use("/api/approvals", require("./routes/approvals"));
 app.use("/api/chat",      require("./routes/chat"));
 
 // 404 catch-all

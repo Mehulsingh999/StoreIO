@@ -122,6 +122,26 @@ const SCHEMA = `
     role          TEXT NOT NULL DEFAULT 'manager',
     outlet_id     INTEGER
   );
+  CREATE TABLE IF NOT EXISTS approvals (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    type       TEXT NOT NULL,
+    payload    TEXT NOT NULL,
+    reason     TEXT DEFAULT '',
+    status     TEXT NOT NULL DEFAULT 'pending',
+    created_by TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    decided_by TEXT,
+    decided_at DATETIME
+  );
+  CREATE TABLE IF NOT EXISTS audit_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    tool       TEXT NOT NULL,
+    args       TEXT NOT NULL,
+    decision   TEXT NOT NULL,
+    reason     TEXT DEFAULT '',
+    user       TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
 `;
 
 // ── Seed ─────────────────────────────────────────────────────────────────────
