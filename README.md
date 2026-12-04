@@ -149,18 +149,28 @@ and the bill pipeline against 5 generated sample invoices with ground truth
 making any real API call** — pass `--yes` to skip the prompt (CI only; never
 skip it interactively without reading the estimate first).
 
-Last estimate shown (model: `claude-haiku-4-5`, no key spend yet — this repo
-ships with a placeholder `ANTHROPIC_API_KEY`):
+Last real run (model: `claude-haiku-4-5`, live `ANTHROPIC_API_KEY`):
 
-| | Count | Est. cost |
-|---|---|---|
-| Copilot questions | 20 | ~$0.03 |
-| Sample bills | 5 | ~$0.02 |
-| **Total** | | **~$0.05** |
+| Metric | Result |
+|---|---|
+| Copilot accuracy | 20/20 (100%) |
+| Bill field accuracy (qty/unit price/line total) | 39/39 (100%) |
+| Overcharge detection | 5/5 |
+| Avg cost / question | $0.0071 |
+| Avg cost / bill | $0.0029 |
+| Cache hit rate | 0% (single-run eval — nothing to hit yet; expect this to rise with repeated real usage within the cache TTL) |
+| Escalation rate (bills) | 0% (no bill needed the strong-model retry) |
+| Total spend | $0.1568 |
 
-Real accuracy/cost/cache-hit/escalation numbers appear once this has
-actually been run against a live key — nothing here is backfilled or
-guessed.
+Catching this one is worth calling out: the first real run only scored 2/5
+on overcharge detection, because `evals/seed.js`'s own test catalog
+happened to reuse the exact same product names ("Dark Roast Blend", "Green
+Tea Box", …) as `backend/samples/`'s bill ground truth. With no SKU printed
+on the sample images, the pipeline's fuzzy name-match correctly fell back
+to matching by name — and matched the *wrong* same-named product from the
+unrelated fixture, auditing against that product's price instead of the
+bill's intended one. Fixed by giving the two fixtures non-colliding names
+and a dedicated store carrying the bill samples' own catalog.
 
 ## Excel / CSV import formats
 

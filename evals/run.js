@@ -7,7 +7,14 @@ const fs = require("fs");
 const readline = require("readline");
 
 process.env.DB_PATH = path.join(__dirname, "eval-data.db");
-process.chdir(path.join(__dirname, "..", "backend"));
+const BACKEND_DIR = path.join(__dirname, "..", "backend");
+process.chdir(BACKEND_DIR);
+
+// evals/ has its own __dirname, so plain require("some-npm-package") would
+// walk up from here looking for node_modules — it never finds backend's,
+// since that's a sibling directory, not an ancestor. Resolve explicitly.
+const requireFromBackend = (pkg) => require(path.join(BACKEND_DIR, "node_modules", pkg));
+requireFromBackend("dotenv").config({ path: path.join(BACKEND_DIR, ".env") });
 
 const { calcCost } = require("../backend/pricing");
 const CHAT_MODEL = process.env.CHAT_MODEL || "claude-haiku-4-5";
@@ -63,11 +70,11 @@ async function main() {
   }
 
   const { seed } = require("./seed");
-  const { north } = await seed();
+  const { billgate } = await seed();
 
-  const jwt = require("jsonwebtoken");
-  const express = require("express");
-  const request = require("supertest");
+  const jwt = requireFromBackend("jsonwebtoken");
+  const express = requireFromBackend("express");
+  const request = requireFromBackend("supertest");
   // Built directly (not via tests/testServer.js's buildApp()) — that helper
   // registers its own 404 catch-all as its last middleware, so routes added
   // after calling it are never reached.
@@ -100,7 +107,7 @@ async function main() {
     const truth = JSON.parse(fs.readFileSync(path.join(SAMPLES_DIR, `${file}.json`)));
     const imgPath = path.join(SAMPLES_DIR, `${file}.png`);
     try {
-      const res = await request(app).post("/api/bills").set(auth()).field("store_id", String(north)).attach("file", imgPath);
+      const res = await request(app).post("/api/bills").set(auth()).field("store_id", String(billgate)).attach("file", imgPath);
       if (res.body.error) { console.log(`  [ERROR] ${file}: ${res.body.error}`); continue; }
 
       const billRes = await request(app).get(`/api/bills/${res.body.billId}`).set(auth());

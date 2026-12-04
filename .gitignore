@@ -6,6 +6,7 @@ frontend/dist/
 backend/db/store.db
 backend/tests/.tmp-bills-test/
 backend/db/bills/
+evals/bills/
 *.traineddata
 *.db
 .env
