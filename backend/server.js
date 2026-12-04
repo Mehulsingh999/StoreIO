@@ -1,6 +1,6 @@
 // backend/server.js
 
-require("dotenv").config();
+require("./loadEnv").loadEnv();
 const express = require("express");
 const cors = require("cors");
 const { dbReady } = require("./db/database");

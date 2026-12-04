@@ -14,7 +14,7 @@ process.chdir(BACKEND_DIR);
 // walk up from here looking for node_modules — it never finds backend's,
 // since that's a sibling directory, not an ancestor. Resolve explicitly.
 const requireFromBackend = (pkg) => require(path.join(BACKEND_DIR, "node_modules", pkg));
-requireFromBackend("dotenv").config({ path: path.join(BACKEND_DIR, ".env") });
+require(path.join(BACKEND_DIR, "loadEnv")).loadEnv();
 
 const { calcCost } = require("../backend/pricing");
 const CHAT_MODEL = process.env.CHAT_MODEL || "claude-haiku-4-5";
