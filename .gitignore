@@ -14,3 +14,6 @@ evals/bills/
 backend/.env
 frontend/.env
 .DS_Store
+
+# Local Netlify folder
+.netlify

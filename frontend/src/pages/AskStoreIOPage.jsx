@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Bot, Send, ChevronDown, ChevronRight, CheckCircle2, Clock, AlertTriangle, RotateCcw } from "lucide-react";
 import { api } from "../api";
 import { Button } from "../design/components";
+import ChatMarkdown from "../design/ChatMarkdown";
 
 const TOOL_LABELS = {
   search_products: (i) => `Searched products for "${i.query}"`,
@@ -105,8 +106,10 @@ export default function AskStoreIOPage() {
                 background: m.role === "user" ? "var(--ink)" : "var(--surface)",
                 color: m.role === "user" ? "var(--surface)" : "var(--ink)",
                 border: m.role === "assistant" ? "1px solid var(--hairline)" : "none",
-                whiteSpace: "pre-wrap",
-              }}>{m.content}</div>
+                whiteSpace: m.role === "user" ? "pre-wrap" : "normal",
+              }}>
+                {m.role === "assistant" ? <ChatMarkdown content={m.content} /> : m.content}
+              </div>
             </div>
           </div>
         ))}

@@ -62,6 +62,24 @@ describe("POST /api/auth/login — valid credentials", () => {
     expect(decoded).toMatchObject({ id: 1, username: "boss", role: "admin", outlet_id: null });
   });
 
+  test("token payload falls back to username when display_name is unset", async () => {
+    db.get.mockResolvedValueOnce(MOCK_USER); // no display_name column populated
+    const res = await request(app)
+      .post("/api/auth/login")
+      .send({ username: "boss", password: "boss123" });
+    const decoded = jwt.decode(res.body.token);
+    expect(decoded.display_name).toBe("boss");
+  });
+
+  test("token payload uses display_name when set", async () => {
+    db.get.mockResolvedValueOnce({ ...MOCK_USER, display_name: "Mel" });
+    const res = await request(app)
+      .post("/api/auth/login")
+      .send({ username: "boss", password: "boss123" });
+    const decoded = jwt.decode(res.body.token);
+    expect(decoded.display_name).toBe("Mel");
+  });
+
   test("user in response body does NOT include password_hash", async () => {
     db.get.mockResolvedValueOnce(MOCK_USER);
     const res = await request(app)
@@ -160,6 +178,15 @@ describe("POST /api/auth/login — invalid credentials", () => {
       .send({ username: "nobody", password: "pass" });
 
     expect(res1.body.error).toBe(res2.body.error);
+  });
+
+  test("returns 401 for a disabled account, even with the correct password", async () => {
+    db.get.mockResolvedValueOnce({ ...MOCK_USER, active: 0 });
+    const res = await request(app)
+      .post("/api/auth/login")
+      .send({ username: "boss", password: "boss123" });
+    expect(res.status).toBe(401);
+    expect(res.body.error).toBe("Invalid credentials");
   });
 
   test("whitespace-only username passes the guard but matches no DB user → 401", async () => {

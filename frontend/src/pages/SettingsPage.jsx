@@ -155,7 +155,8 @@ export default function SettingsPage() {
 
       <Card style={{ marginBottom: 18 }}>
         <SectionTitle>Account</SectionTitle>
-        <div style={{ fontSize: 13 }}>{user?.username}</div>
+        <div style={{ fontSize: 13 }}>{user?.display_name || user?.username}</div>
+        {user?.display_name && <div style={{ fontSize: 12, color: "var(--muted)" }}>{user.username}</div>}
         <div style={{ fontSize: 12, color: "var(--muted)", textTransform: "capitalize" }}>{user?.role}</div>
       </Card>
 

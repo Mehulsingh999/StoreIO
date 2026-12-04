@@ -14,10 +14,13 @@ router.post("/login", async (req, res) => {
     if (!username || !password) return res.status(400).json({ error: "Username and password required" });
 
     const user = await get("SELECT * FROM users WHERE username=?", [username]);
-    if (!user || !bcrypt.compareSync(password, user.password_hash))
+    if (!user || user.active === 0 || !bcrypt.compareSync(password, user.password_hash))
       return res.status(401).json({ error: "Invalid credentials" });
 
-    const payload = { id: user.id, username: user.username, role: user.role, outlet_id: user.outlet_id };
+    const payload = {
+      id: user.id, username: user.username, role: user.role, outlet_id: user.outlet_id,
+      display_name: user.display_name || user.username,
+    };
     const token   = jwt.sign(payload, SECRET, { expiresIn: "24h" });
     res.json({ token, user: payload });
   } catch (e) {

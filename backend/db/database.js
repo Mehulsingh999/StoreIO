@@ -120,7 +120,9 @@ const SCHEMA = `
     username      TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     role          TEXT NOT NULL DEFAULT 'manager',
-    outlet_id     INTEGER
+    outlet_id     INTEGER,
+    display_name  TEXT,
+    active        INTEGER NOT NULL DEFAULT 1
   );
   CREATE TABLE IF NOT EXISTS approvals (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -237,10 +239,47 @@ const seed = () => {
   }
 
   console.log("🌱 Seeding admin account…");
-  _db.run("INSERT INTO users (username,password_hash,role) VALUES (?,?,?)",
-    [ADMIN_EMAIL, bcrypt.hashSync(ADMIN_PASSWORD, 10), "admin"]);
+  _db.run("INSERT INTO users (username,password_hash,role,display_name) VALUES (?,?,?,?)",
+    [ADMIN_EMAIL, bcrypt.hashSync(ADMIN_PASSWORD, 10), "admin", "Mel"]);
   persist(true);
   console.log(`✅ Seeded admin account: ${ADMIN_EMAIL}`);
+};
+
+// Adds a column to an existing table if it's not there yet — SQLite has no
+// "ADD COLUMN IF NOT EXISTS", so check pragma first. Only needed for DBs
+// created before a column existed; a fresh CREATE TABLE already has it.
+const ensureColumn = (table, column, definition) => {
+  const info = _db.exec(`PRAGMA table_info(${table})`);
+  const cols = info[0]?.values.map(v => v[1]) || [];
+  if (!cols.includes(column)) _db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+};
+
+// Runs on every boot, unlike seed() (which only fires once on an empty
+// table): creates the configured admin if it doesn't exist yet, and
+// disables the legacy "boss" account so it can no longer log in. Never
+// touches any other user, and never overwrites an existing admin's password.
+const ensureAdmin = () => {
+  ensureColumn("users", "display_name", "TEXT");
+  ensureColumn("users", "active", "INTEGER NOT NULL DEFAULT 1");
+
+  const { ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
+  if (!ADMIN_EMAIL || !ADMIN_PASSWORD) return;
+
+  const existing = _db.exec("SELECT id FROM users WHERE username = ?", [ADMIN_EMAIL])[0]?.values[0];
+  if (!existing) {
+    _db.run("INSERT INTO users (username,password_hash,role,display_name,active) VALUES (?,?,?,?,1)",
+      [ADMIN_EMAIL, bcrypt.hashSync(ADMIN_PASSWORD, 10), "admin", "Mel"]);
+    console.log(`✅ Created admin account: ${ADMIN_EMAIL} (Mel)`);
+  }
+
+  if (ADMIN_EMAIL.toLowerCase() !== "boss") {
+    const boss = _db.exec("SELECT id, active FROM users WHERE username = 'boss'")[0]?.values[0];
+    if (boss && boss[1] !== 0) {
+      _db.run("UPDATE users SET active = 0 WHERE username = 'boss'");
+      console.log("🔒 Disabled legacy 'boss' account");
+    }
+  }
+  persist(true);
 };
 
 // ── Init ──────────────────────────────────────────────────────────────────────
@@ -252,6 +291,7 @@ const dbReady = initSqlJs().then(SQL => {
   _db.run("PRAGMA journal_mode = WAL");
   _db.run(SCHEMA);
   seed();
+  ensureAdmin();
   console.log("✅ Database ready");
   return { run, get, all };
 });
