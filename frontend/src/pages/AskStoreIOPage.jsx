@@ -1,7 +1,7 @@
 // src/pages/AskStoreIOPage.jsx
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Bot, Send, ChevronDown, ChevronRight, CheckCircle2, Clock } from "lucide-react";
+import { Bot, Send, ChevronDown, ChevronRight, CheckCircle2, Clock, AlertTriangle, RotateCcw } from "lucide-react";
 import { api } from "../api";
 import { Button } from "../design/components";
 
@@ -52,20 +52,39 @@ export default function AskStoreIOPage() {
   const [messages, setMessages] = useState([{ role: "assistant", content: WELCOME }]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null); // { reason, retryPayload }
   const endRef = useRef(null);
 
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, loading]);
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, loading, error]);
 
-  const send = async (text) => {
+  // Shared by send() and the Retry button — never left uncaught, so a
+  // network failure or the 60s timeout can't leave "Thinking…" stuck forever.
+  const sendMessages = async (payload) => {
+    setError(null);
+    setLoading(true);
+    try {
+      const data = await api.chat(payload.map(m => ({ role: m.role, content: m.content })));
+      setMessages(m => [...m, { role: "assistant", content: data.reply || data.error || "Something went wrong.", toolCalls: data.toolCalls }]);
+    } catch (e) {
+      const reason = e.name === "AbortError" ? "the request timed out after 60 seconds" : (e.message || "a network error occurred");
+      setError({ reason, retryPayload: payload });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const send = (text) => {
     const q = (text ?? input).trim();
     if (!q || loading) return;
     setInput("");
     const next = [...messages, { role: "user", content: q }];
     setMessages(next);
-    setLoading(true);
-    const data = await api.chat(next.map(m => ({ role: m.role, content: m.content })));
-    setLoading(false);
-    setMessages(m => [...m, { role: "assistant", content: data.reply || data.error || "Something went wrong.", toolCalls: data.toolCalls }]);
+    sendMessages(next);
+  };
+
+  const retry = () => {
+    if (!error) return;
+    sendMessages(error.retryPayload);
   };
 
   return (
@@ -92,6 +111,13 @@ export default function AskStoreIOPage() {
           </div>
         ))}
         {loading && <div style={{ fontSize: 13, color: "var(--muted)", paddingLeft: 38 }}>Thinking…</div>}
+        {error && (
+          <div style={{ display: "flex", alignItems: "center", gap: 10, paddingLeft: 38 }}>
+            <AlertTriangle size={14} color="var(--risk)" />
+            <span style={{ fontSize: 13, color: "var(--risk)" }}>StoreIO couldn't reach the AI: {error.reason}</span>
+            <Button variant="ghost" size="sm" onClick={retry}><RotateCcw size={12} /> Retry</Button>
+          </div>
+        )}
         <div ref={endRef} />
       </div>
 
