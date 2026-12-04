@@ -4,23 +4,33 @@ const getToken = () => localStorage.getItem("token");
 const BASE = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 if (import.meta.env.DEV) console.log("[api] BASE =", BASE || "(same-origin)");
 
-const req = async (url, opts = {}) => {
+// timeoutMs: if set, aborts the request after that long — fetch() otherwise
+// hangs indefinitely on a silent network stall (no response, no error),
+// which a caller with no try/catch would show as "stuck" forever.
+const req = async (url, { timeoutMs, ...opts } = {}) => {
   const token = getToken();
-  const r = await fetch(`${BASE}${url}`, {
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(opts.headers || {}),
-    },
-    ...opts,
-  });
-  if (r.status === 401) {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-    window.location.reload();
-    return {};
+  const controller = timeoutMs ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const r = await fetch(`${BASE}${url}`, {
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(opts.headers || {}),
+      },
+      ...opts,
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (r.status === 401) {
+      localStorage.removeItem("token");
+      localStorage.removeItem("user");
+      window.location.reload();
+      return {};
+    }
+    return await r.json();
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  return r.json();
 };
 
 export const api = {
@@ -50,7 +60,7 @@ export const api = {
       body: fd,
     }).then(r => r.json());
   },
-  chat: (messages) => req("/api/chat", { method: "POST", body: JSON.stringify({ messages }) }),
+  chat: (messages) => req("/api/chat", { method: "POST", body: JSON.stringify({ messages }), timeoutMs: 60000 }),
   downloadTemplate: () =>
     fetch(`${BASE}/api/import/template`, {
       headers: { Authorization: `Bearer ${getToken()}` },

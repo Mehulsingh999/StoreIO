@@ -78,17 +78,42 @@ const logUsage = (model, usage, route, user) =>
     ]
   );
 
+const ANTHROPIC_TIMEOUT_MS = 45000; // shorter than any platform gateway timeout, so we return a clean error first
+
 const callAnthropic = async (apiKey, { model, system, messages, tools, maxTokens = 2000 }) => {
-  const response = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-api-key": apiKey,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({ model, max_tokens: maxTokens, system, messages, ...(tools ? { tools } : {}) }),
-  });
-  const data = await response.json();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ANTHROPIC_TIMEOUT_MS);
+  let response;
+  try {
+    response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({ model, max_tokens: maxTokens, system, messages, ...(tools ? { tools } : {}) }),
+      signal: controller.signal,
+    });
+  } catch (e) {
+    if (e.name === "AbortError") throw new Error(`Anthropic request timed out after ${ANTHROPIC_TIMEOUT_MS / 1000}s`);
+    throw new Error(`Anthropic request failed: ${e.message}`); // DNS failure, connection refused, etc.
+  } finally {
+    clearTimeout(timer);
+  }
+
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error(`Anthropic returned a non-JSON response (HTTP ${response.status}) — likely an upstream gateway error`);
+  }
+
+  if (response.status === 401) throw new Error("Anthropic error: invalid or revoked API key (401) — check ANTHROPIC_API_KEY");
+  if (response.status === 404) throw new Error(`Anthropic error: model "${model}" not found (404) — check the model name`);
+  if (response.status === 400 && /credit|billing|quota/i.test(data.error?.message || "")) {
+    throw new Error(`Anthropic error: billing/credit issue — ${data.error.message}`);
+  }
   if (!response.ok || data.error) throw new Error(`Anthropic error: ${data.error?.message || JSON.stringify(data)}`);
   return data;
 };
