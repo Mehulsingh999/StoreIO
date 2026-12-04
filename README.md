@@ -16,7 +16,20 @@ what a supplier got wrong on an invoice is the point.
 
 | Today | Approvals | Bill detail |
 |---|---|---|
-| ![Today](docs/screenshots/today.jpg) | ![Approvals](docs/screenshots/approvals.jpg) | ![Bill detail](docs/screenshots/bill-detail.jpg) |
+| ![Today](docs/screenshots/new-today.jpg) | ![Approvals](docs/screenshots/new-approvals.jpg) | ![Bill detail](docs/screenshots/new-bill-detail.jpg) |
+
+### Before / after the 2.0 redesign
+
+| | 1.1 | 2.0 |
+|---|---|---|
+| Login | ![old login](docs/screenshots/old-login.jpg) | ![new login](docs/screenshots/new-login.jpg) |
+| Home | ![old dashboard](docs/screenshots/old-dashboard.jpg) | ![new today](docs/screenshots/new-today.jpg) |
+| Inventory | ![old inventory](docs/screenshots/old-inventory.jpg) | ![new inventory](docs/screenshots/new-inventory.jpg) |
+| Chat | ![old chat](docs/screenshots/old-chat.jpg) | ![new chat](docs/screenshots/new-chat.jpg) |
+
+Worth noticing in the login pair specifically: the old one prints "Default
+credentials: boss / boss123" directly on the page — the exact default login
+the 2.0 security pass removed.
 
 ## How it works
 
