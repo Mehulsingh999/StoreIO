@@ -4,7 +4,7 @@ const { run, get, all } = require("../db/database");
 const { auth } = require("../middleware/auth");
 
 // ── Outlets ──────────────────────────────────────────────────────────────────
-router.get("/outlets", async (_, res) => {
+router.get("/outlets", auth, async (_, res) => {
   try { res.json(await all("SELECT * FROM outlets ORDER BY name")); }
   catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -40,7 +40,7 @@ const buildTree = (rows) => {
   return roots;
 };
 
-router.get("/categories", async (req, res) => {
+router.get("/categories", auth, async (req, res) => {
   try {
     const { outlet_id } = req.query;
     const sql    = outlet_id
@@ -86,7 +86,7 @@ const PRODUCT_SELECT = `
   LEFT JOIN inventory i ON i.product_id=p.id AND i.outlet_id=p.outlet_id
 `;
 
-router.get("/products", async (req, res) => {
+router.get("/products", auth, async (req, res) => {
   try {
     const { outlet_id, category_id } = req.query;
     let sql = PRODUCT_SELECT + " WHERE 1=1";

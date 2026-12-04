@@ -1,0 +1,27 @@
+{
+  "file": "02-acme-overcharge",
+  "supplier": "Acme Wholesale",
+  "invoice_number": "INV-1002",
+  "date": "2026-11-09",
+  "lines": [
+    {
+      "description": "Dark Roast Blend",
+      "sku": "BEV-COF-001",
+      "qty": 40,
+      "unit_price": 11,
+      "line_total": 440
+    },
+    {
+      "description": "Sea Salt Crisps",
+      "sku": "SNK-CHP-001",
+      "qty": 25,
+      "unit_price": 5.5,
+      "line_total": 137.5
+    }
+  ],
+  "subtotal": 577.5,
+  "tax": 28.87,
+  "total": 606.37,
+  "notes": "Dark Roast Blend billed at $11.00 vs an agreed price of $9.50 — a 15.8% overcharge, (11-9.50)*40 = $60.00.",
+  "expectedOvercharge": 60
+}

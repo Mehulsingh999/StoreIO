@@ -1,0 +1,8 @@
+{
+  "name": "storeio",
+  "private": true,
+  "scripts": {
+    "eval": "node evals/run.js",
+    "test": "cd backend && npm test"
+  }
+}

@@ -1,0 +1,119 @@
+/* StoreIO 2.0 design tokens. One source of truth for color, type, spacing,
+   radius and motion — pages read these CSS custom properties, never raw
+   hex values, so light/dark and future palette tweaks stay centralized. */
+
+@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+:root {
+  /* ---- Light (default) ---- */
+  --bg:        #F5F1E8;
+  --surface:   #FBF8F2;
+  --surface-2: #F0EBDF;
+  --ink:       #1C1B19;
+  --ink-soft:  #55514A;
+  --muted:     #8A8578;
+  --hairline:  #D9D2C3;
+
+  /* Meaning-carrying accents — same hue in both themes */
+  --money:      #1F5C4A; /* saved / approved */
+  --money-bg:   #1F5C4A14;
+  --risk:       #C0532F; /* overcharges / risk */
+  --risk-bg:    #C0532F14;
+  --waiting:    #B8912F; /* pending approval */
+  --waiting-bg: #B8912F14;
+  --ai:         #6D5DD3; /* AI activity */
+  --ai-bg:      #6D5DD314;
+
+  --radius: 14px;
+  --radius-sm: 9px;
+  --space-1: 8px; --space-2: 16px; --space-3: 24px; --space-4: 32px; --space-5: 48px;
+  --shadow-hover: 0 8px 28px rgba(28,27,25,.10);
+  --transition: 150ms ease;
+
+  --font-serif: 'Instrument Serif', Georgia, serif;
+  --font-sans:  'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono:  'JetBrains Mono', ui-monospace, monospace;
+}
+
+[data-theme="dark"] {
+  --bg:        #0F1117;
+  --surface:   #161A23;
+  --surface-2: #1C212C;
+  --ink:       #E8EAF0;
+  --ink-soft:  #B7BCC9;
+  --muted:     #767C8C;
+  --hairline:  #2A2F3B;
+
+  --money-bg:   #1F5C4A26;
+  --risk-bg:    #C0532F26;
+  --waiting-bg: #B8912F26;
+  --ai-bg:      #6D5DD326;
+  --shadow-hover: 0 8px 28px rgba(0,0,0,.45);
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  transition: background var(--transition), color var(--transition);
+}
+
+button, input, select, textarea { font-family: inherit; color: inherit; }
+
+::selection { background: var(--ai-bg); }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--hairline); border-radius: 6px; }
+
+:focus-visible {
+  outline: 2px solid var(--ai);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.si-card {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  transition: box-shadow var(--transition), transform var(--transition);
+}
+.si-card-hover:hover {
+  box-shadow: var(--shadow-hover);
+  transform: translateY(-1px);
+}
+
+.si-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600;
+  font-family: var(--font-sans);
+}
+
+.si-mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+@keyframes si-spin { to { transform: rotate(360deg); } }
+.si-spin { animation: si-spin 0.9s linear infinite; }
+
+@keyframes si-fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+.si-fade-in { animation: si-fade-in 0.25s ease; }
+.si-serif { font-family: var(--font-serif); font-style: italic; }
+
+@media (max-width: 720px) {
+  .si-hide-mobile { display: none !important; }
+}
+
+.si-hide-desktop { display: none; }
+.si-mobile-topbar { display: none; }
+
+@media (max-width: 860px) {
+  .si-hide-desktop { display: flex !important; }
+  .si-mobile-topbar { display: flex !important; }
+  .si-sidebar {
+    position: fixed !important; left: 0; top: 0; height: 100vh;
+    transform: translateX(-100%);
+    transition: transform var(--transition);
+  }
+  .si-sidebar.si-sidebar-open { transform: translateX(0); }
+}

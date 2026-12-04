@@ -40,6 +40,7 @@ export const api = {
   getAlerts:      ()           => req("/api/inventory/alerts"),
   updateQty:      (pid, oid, data) => req(`/api/inventory/${pid}/${oid}`, { method: "PUT", body: JSON.stringify(data) }),
   getLog:         ()           => req("/api/inventory/log"),
+  getInventoryOverview: (outlet_id) => req(`/api/inventory/overview${outlet_id ? `?outlet_id=${outlet_id}` : ""}`),
   importExcel: (file) => {
     const fd = new FormData();
     fd.append("file", file);
@@ -50,4 +51,66 @@ export const api = {
     }).then(r => r.json());
   },
   chat: (messages) => req("/api/chat", { method: "POST", body: JSON.stringify({ messages }) }),
+  downloadTemplate: () =>
+    fetch(`${BASE}/api/import/template`, {
+      headers: { Authorization: `Bearer ${getToken()}` },
+    }).then(r => r.blob()),
+
+  // Approvals
+  getApprovals:   (status)    => req(`/api/approvals${status ? `?status=${status}` : ""}`),
+  approveApproval:(id)        => req(`/api/approvals/${id}/approve`, { method: "POST" }),
+  rejectApproval: (id)        => req(`/api/approvals/${id}/reject`, { method: "POST" }),
+  getCreditEmail: (id)        => req(`/api/approvals/${id}/credit-email`),
+
+  // Bills
+  getBills:  ()               => req("/api/bills"),
+  getBill:   (id)             => req(`/api/bills/${id}`),
+  getBillImageBlob: (id) =>
+    fetch(`${BASE}/api/bills/${id}/image`, { headers: { Authorization: `Bearer ${getToken()}` } }).then(r => r.blob()),
+  uploadBill: (file, storeId) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("store_id", storeId);
+    return fetch(`${BASE}/api/bills`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${getToken()}` },
+      body: fd,
+    }).then(r => r.json());
+  },
+
+  // Suppliers
+  getSuppliers: ()            => req("/api/suppliers"),
+  getSupplier:  (id)          => req(`/api/suppliers/${id}`),
+  addSupplier:  (data)        => req("/api/suppliers", { method: "POST", body: JSON.stringify(data) }),
+  addSupplierPrice: (id, data) => req(`/api/suppliers/${id}/prices`, { method: "POST", body: JSON.stringify(data) }),
+
+  // Insights / dashboard / usage
+  getInsights:    (store_id)  => req(`/api/insights${store_id ? `?store_id=${store_id}` : ""}`),
+  getToday:       ()          => req("/api/dashboard/today"),
+  getUsageSummary:()          => req("/api/usage/summary"),
+
+  // Agents
+  runRestockAgent: () => req("/api/agents/restock/run", { method: "POST" }),
+  runAnomalyAgent: () => req("/api/agents/anomaly/run", { method: "POST" }),
+
+  // Sales CSV import (Prompt 6)
+  previewSalesCsv: (file) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return fetch(`${BASE}/api/import/sales/preview`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${getToken()}` },
+      body: fd,
+    }).then(r => r.json());
+  },
+  importSales: (file, mapping) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    if (mapping) fd.append("mapping", JSON.stringify(mapping));
+    return fetch(`${BASE}/api/import/sales`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${getToken()}` },
+      body: fd,
+    }).then(r => r.json());
+  },
 };

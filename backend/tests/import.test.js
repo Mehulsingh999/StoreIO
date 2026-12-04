@@ -19,6 +19,7 @@ const adminToken = jwt.sign(
   SECRET,
   { expiresIn: "1h" }
 );
+const auth = () => ({ Authorization: `Bearer ${adminToken}` });
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -46,8 +47,10 @@ beforeEach(() => {
 // ── GET /api/import/template ──────────────────────────────────────────────────
 
 describe("GET /api/import/template", () => {
+  const auth = () => ({ Authorization: `Bearer ${adminToken}` });
+
   test("returns xlsx attachment with correct Content-Type", async () => {
-    const res = await request(app).get("/api/import/template");
+    const res = await request(app).get("/api/import/template").set(auth());
     expect(res.status).toBe(200);
     expect(res.headers["content-type"]).toContain("spreadsheetml");
     expect(res.headers["content-disposition"]).toContain("attachment");
@@ -58,6 +61,7 @@ describe("GET /api/import/template", () => {
     // Use a custom parser to reliably buffer the binary XLSX response body.
     const res = await request(app)
       .get("/api/import/template")
+      .set(auth())
       .parse((r, cb) => {
         const bufs = [];
         r.on("data", (c) => bufs.push(c));
@@ -74,9 +78,9 @@ describe("GET /api/import/template", () => {
     );
   });
 
-  test("does not require authentication", async () => {
+  test("returns 401 without auth token", async () => {
     const res = await request(app).get("/api/import/template");
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(401);
   });
 });
 
@@ -215,5 +219,90 @@ describe("POST /api/import/excel", () => {
     expect(res.body.errors.length).toBeGreaterThanOrEqual(1);
     expect(res.body.errors[0]).toMatch(/Row \d+/);
     expect(res.body.imported).toBe(1); // second row succeeded
+  });
+});
+
+// ── POST /api/import/sales ────────────────────────────────────────────────────
+
+describe("POST /api/import/sales", () => {
+  const csv = (rows) => Buffer.from(rows.map(r => r.join(",")).join("\n"));
+
+  test("returns 401 without auth", async () => {
+    const res = await request(app).post("/api/import/sales");
+    expect(res.status).toBe(401);
+  });
+
+  test("returns 400 without a file", async () => {
+    const res = await request(app).post("/api/import/sales").set(auth());
+    expect(res.status).toBe(400);
+  });
+
+  test("imports a valid row matching an existing store and SKU", async () => {
+    db.get.mockResolvedValueOnce({ id: 1 });   // outlet lookup
+    db.get.mockResolvedValueOnce({ id: 10 });  // product lookup
+
+    const file = csv([
+      ["date", "store", "sku", "qty", "price"],
+      ["2026-01-01", "Downtown", "BEV-COF-001", "5", "9.99"],
+    ]);
+    const res = await request(app).post("/api/import/sales").set(auth()).attach("file", file, "sales.csv");
+
+    expect(res.status).toBe(200);
+    expect(res.body.imported).toBe(1);
+    expect(db.run).toHaveBeenCalledWith(
+      expect.stringContaining("INSERT INTO sales"),
+      expect.arrayContaining([10, 1, 5, 9.99, "2026-01-01", "csv"])
+    );
+  });
+
+  test("errors (not crashes) on an unknown store", async () => {
+    db.get.mockResolvedValueOnce(undefined); // outlet not found
+    const file = csv([["date", "store", "sku", "qty", "price"], ["2026-01-01", "Nowhere", "SKU-1", "5", "1"]]);
+    const res = await request(app).post("/api/import/sales").set(auth()).attach("file", file, "sales.csv");
+    expect(res.status).toBe(200);
+    expect(res.body.errors[0]).toMatch(/unknown store/);
+  });
+
+  test("errors on an unknown SKU at an otherwise-valid store", async () => {
+    db.get.mockResolvedValueOnce({ id: 1 });   // outlet found
+    db.get.mockResolvedValueOnce(undefined);   // product not found
+    const file = csv([["date", "store", "sku", "qty", "price"], ["2026-01-01", "Downtown", "NOPE", "5", "1"]]);
+    const res = await request(app).post("/api/import/sales").set(auth()).attach("file", file, "sales.csv");
+    expect(res.body.errors[0]).toMatch(/unknown SKU/);
+  });
+
+  test("applies a custom column mapping for a POS export with different headers", async () => {
+    db.get.mockResolvedValueOnce({ id: 2 });
+    db.get.mockResolvedValueOnce({ id: 20 });
+    const file = csv([
+      ["TxnDate", "Location", "ItemCode", "Units", "Amount"],
+      ["2026-02-01", "Lakeside", "SNK-001", "3", "4.50"],
+    ]);
+    const mapping = JSON.stringify({ date: "TxnDate", store: "Location", sku: "ItemCode", qty: "Units", price: "Amount" });
+    const res = await request(app).post("/api/import/sales").set(auth()).field("mapping", mapping).attach("file", file, "sales.csv");
+    expect(res.status).toBe(200);
+    expect(res.body.imported).toBe(1);
+  });
+
+  test("skips a row missing a required field rather than erroring", async () => {
+    const file = csv([["date", "store", "sku", "qty", "price"], ["", "", "", "", ""]]);
+    const res = await request(app).post("/api/import/sales").set(auth()).attach("file", file, "sales.csv");
+    expect(res.body.skipped).toBe(1);
+    expect(res.body.imported).toBe(0);
+  });
+});
+
+describe("POST /api/import/sales/preview", () => {
+  test("returns 401 without auth", async () => {
+    const res = await request(app).post("/api/import/sales/preview");
+    expect(res.status).toBe(401);
+  });
+
+  test("returns the CSV's column headers and a sample of rows", async () => {
+    const file = Buffer.from("date,store,sku,qty,price\n2026-01-01,Downtown,BEV-COF-001,5,9.99");
+    const res = await request(app).post("/api/import/sales/preview").set(auth()).attach("file", file, "sales.csv");
+    expect(res.status).toBe(200);
+    expect(res.body.columns).toEqual(["date", "store", "sku", "qty", "price"]);
+    expect(res.body.sample).toHaveLength(1);
   });
 });

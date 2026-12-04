@@ -81,6 +81,12 @@ const gate = async (toolName, input, tool, user) => {
   throw new Error(`Unknown tool "${toolName}" passed to policy gate`);
 };
 
+// Modules outside tools/ (bills, agents) register their own approval types
+// here instead of policy.js importing them — avoids a require cycle, since
+// those modules need createApproval from this file.
+const EXTRA_APPROVAL_HANDLERS = {};
+const registerApprovalType = (type, applyFn) => { EXTRA_APPROVAL_HANDLERS[type] = applyFn; };
+
 // Applies a pending approval's underlying action. Called by the approvals
 // route inside a db.batch() transaction after a manager approves it.
 const applyApproval = async (approval, toolMap, user) => {
@@ -88,7 +94,11 @@ const applyApproval = async (approval, toolMap, user) => {
   if (approval.type === "adjustment") return toolMap.adjust_stock.apply(payload, { user });
   if (approval.type === "order")      return toolMap.propose_order.apply(payload, { user });
   if (approval.type === "transfer")   return toolMap.propose_transfer.apply(payload, { user });
+  if (EXTRA_APPROVAL_HANDLERS[approval.type]) return EXTRA_APPROVAL_HANDLERS[approval.type](payload, { user });
   throw new Error(`Unknown approval type "${approval.type}"`);
 };
 
-module.exports = { gate, applyApproval, evaluateOrder, ADJUST_LIMIT, ORDER_REVIEW_TOTAL, ORDER_REVIEW_MARKUP };
+module.exports = {
+  gate, applyApproval, evaluateOrder, createApproval, registerApprovalType,
+  ADJUST_LIMIT, ORDER_REVIEW_TOTAL, ORDER_REVIEW_MARKUP,
+};

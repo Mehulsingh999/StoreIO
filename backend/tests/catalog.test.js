@@ -31,9 +31,11 @@ beforeEach(() => {
 // ── GET /api/catalog/outlets ─────────────────────────────────────────────────
 
 describe("GET /api/catalog/outlets", () => {
+  const auth = () => ({ Authorization: `Bearer ${adminToken}` });
+
   test("returns 200 with empty array when no outlets exist", async () => {
     db.all.mockResolvedValueOnce([]);
-    const res = await request(app).get("/api/catalog/outlets");
+    const res = await request(app).get("/api/catalog/outlets").set(auth());
     expect(res.status).toBe(200);
     expect(res.body).toEqual([]);
   });
@@ -43,14 +45,14 @@ describe("GET /api/catalog/outlets", () => {
       { id: 1, name: "Alpha", address: "1 St", created_at: "2024-01-01" },
       { id: 2, name: "Beta",  address: "2 St", created_at: "2024-01-02" },
     ]);
-    const res = await request(app).get("/api/catalog/outlets");
+    const res = await request(app).get("/api/catalog/outlets").set(auth());
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(2);
   });
 
-  test("does not require authentication", async () => {
+  test("returns 401 without auth token", async () => {
     const res = await request(app).get("/api/catalog/outlets");
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(401);
   });
 });
 
@@ -172,8 +174,10 @@ describe("DELETE /api/catalog/outlets/:id", () => {
 // ── GET /api/catalog/categories ──────────────────────────────────────────────
 
 describe("GET /api/catalog/categories", () => {
+  const auth = () => ({ Authorization: `Bearer ${adminToken}` });
+
   test("returns empty array when no categories", async () => {
-    const res = await request(app).get("/api/catalog/categories");
+    const res = await request(app).get("/api/catalog/categories").set(auth());
     expect(res.status).toBe(200);
     expect(res.body).toEqual([]);
   });
@@ -184,7 +188,7 @@ describe("GET /api/catalog/categories", () => {
       { id: 2, name: "Hot",       parent_id: 1,    outlet_id: 1, sort_order: 0 },
       { id: 3, name: "Coffee",    parent_id: 2,    outlet_id: 1, sort_order: 0 },
     ]);
-    const res = await request(app).get("/api/catalog/categories");
+    const res = await request(app).get("/api/catalog/categories").set(auth());
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(1);
     expect(res.body[0].name).toBe("Beverages");
@@ -197,7 +201,7 @@ describe("GET /api/catalog/categories", () => {
       { id: 1, name: "Root",   parent_id: null, outlet_id: 1, sort_order: 0 },
       { id: 2, name: "Orphan", parent_id: 999,  outlet_id: 1, sort_order: 0 },
     ]);
-    const res = await request(app).get("/api/catalog/categories");
+    const res = await request(app).get("/api/catalog/categories").set(auth());
     expect(res.body).toHaveLength(2);
     expect(res.body.map((c) => c.name)).toContain("Orphan");
   });
@@ -207,13 +211,13 @@ describe("GET /api/catalog/categories", () => {
       { id: 1, name: "A", parent_id: 2, outlet_id: 1, sort_order: 0 },
       { id: 2, name: "B", parent_id: 1, outlet_id: 1, sort_order: 0 },
     ]);
-    const res = await request(app).get("/api/catalog/categories");
+    const res = await request(app).get("/api/catalog/categories").set(auth());
     expect(res.status).toBe(200);
     expect(res.body).toEqual([]); // both trapped in cycle, neither becomes root
   });
 
   test("passes outlet_id filter to query when provided", async () => {
-    await request(app).get("/api/catalog/categories?outlet_id=2");
+    await request(app).get("/api/catalog/categories?outlet_id=2").set(auth());
     expect(db.all).toHaveBeenCalledWith(
       expect.stringContaining("WHERE outlet_id=?"),
       ["2"]
@@ -224,8 +228,13 @@ describe("GET /api/catalog/categories", () => {
     db.all.mockResolvedValueOnce([
       { id: 1, name: "Root", parent_id: null, outlet_id: 1, sort_order: 0 },
     ]);
-    const res = await request(app).get("/api/catalog/categories");
+    const res = await request(app).get("/api/catalog/categories").set(auth());
     expect(res.body[0].children).toEqual([]);
+  });
+
+  test("returns 401 without auth token", async () => {
+    const res = await request(app).get("/api/catalog/categories");
+    expect(res.status).toBe(401);
   });
 });
 
@@ -337,9 +346,11 @@ const MOCK_PRODUCT = {
 };
 
 describe("GET /api/catalog/products", () => {
+  const auth = () => ({ Authorization: `Bearer ${adminToken}` });
+
   test("returns products with joined fields", async () => {
     db.all.mockResolvedValueOnce([MOCK_PRODUCT]);
-    const res = await request(app).get("/api/catalog/products");
+    const res = await request(app).get("/api/catalog/products").set(auth());
     expect(res.status).toBe(200);
     expect(res.body[0]).toHaveProperty("category_name");
     expect(res.body[0]).toHaveProperty("outlet_name");
@@ -349,7 +360,7 @@ describe("GET /api/catalog/products", () => {
 
   test("filters by outlet_id when query param is provided", async () => {
     db.all.mockResolvedValueOnce([MOCK_PRODUCT]);
-    await request(app).get("/api/catalog/products?outlet_id=1");
+    await request(app).get("/api/catalog/products?outlet_id=1").set(auth());
     expect(db.all).toHaveBeenCalledWith(
       expect.stringContaining("p.outlet_id=?"),
       expect.arrayContaining(["1"])
@@ -358,16 +369,16 @@ describe("GET /api/catalog/products", () => {
 
   test("filters by category_id when query param is provided", async () => {
     db.all.mockResolvedValueOnce([MOCK_PRODUCT]);
-    await request(app).get("/api/catalog/products?category_id=2");
+    await request(app).get("/api/catalog/products?category_id=2").set(auth());
     expect(db.all).toHaveBeenCalledWith(
       expect.stringContaining("p.category_id=?"),
       expect.arrayContaining(["2"])
     );
   });
 
-  test("does not require authentication", async () => {
+  test("returns 401 without auth token", async () => {
     const res = await request(app).get("/api/catalog/products");
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(401);
   });
 });
 

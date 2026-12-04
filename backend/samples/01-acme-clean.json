@@ -1,0 +1,33 @@
+{
+  "file": "01-acme-clean",
+  "supplier": "Acme Wholesale",
+  "invoice_number": "INV-1001",
+  "date": "2026-11-02",
+  "lines": [
+    {
+      "description": "Dark Roast Blend",
+      "sku": "BEV-COF-001",
+      "qty": 50,
+      "unit_price": 9.5,
+      "line_total": 475
+    },
+    {
+      "description": "Green Tea Box",
+      "sku": "BEV-TEA-001",
+      "qty": 30,
+      "unit_price": 7,
+      "line_total": 210
+    },
+    {
+      "description": "Mixed Nuts 200g",
+      "sku": "SNK-NUT-001",
+      "qty": 20,
+      "unit_price": 11,
+      "line_total": 220
+    }
+  ],
+  "subtotal": 905,
+  "tax": 45.25,
+  "total": 950.25,
+  "notes": "Clean bill — every line matches the seed catalog by SKU, no overcharge."
+}

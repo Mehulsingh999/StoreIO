@@ -1,21 +1,35 @@
 // backend/routes/chat.js
 const router = require("express").Router();
-const { all } = require("../db/database");
+const { all, run } = require("../db/database");
 const { auth } = require("../middleware/auth");
 const { TOOL_MAP, ANTHROPIC_TOOL_DEFS } = require("../tools");
 const policy = require("../policy");
+const { calcCost } = require("../pricing");
 
 const MAX_ROUNDS = 6;
+const CHAT_MODEL = process.env.CHAT_MODEL || "claude-haiku-4-5";
 
+// Static across every request — no date, no username, nothing per-request —
+// so the whole block is eligible for Anthropic's prompt cache. A per-request
+// "store directory" (names + counts, not full inventory) is included: it
+// only changes when the catalog changes, not on every message.
 const SYSTEM = async () => {
-  const outlets = await all("SELECT name FROM outlets ORDER BY name");
-  const storeList = outlets.length ? outlets.map(o => o.name).join(", ") : "(no stores exist yet)";
+  const stores = await all(`
+    SELECT o.name,
+      (SELECT COUNT(*) FROM categories c WHERE c.outlet_id = o.id) AS categories,
+      (SELECT COUNT(*) FROM products p   WHERE p.outlet_id = o.id) AS products
+    FROM outlets o ORDER BY o.name
+  `);
+  const directory = stores.length
+    ? stores.map(s => `  ${s.name} — ${s.categories} categories, ${s.products} products`).join("\n")
+    : "  (no stores exist yet)";
 
   return `You are StoreIO, an inventory management assistant for a multi-outlet retail business.
 
-Stores: ${storeList}
+Store directory:
+${directory}
 
-You have tools to look up real data and to propose or make changes. Never guess a quantity, price, SKU or store name — call a tool to check. If a tool call fails with an "Unknown store" or "Unknown SKU" error, it lists the valid values; use those, or ask the user to clarify.
+This is only a directory — not inventory data. You have tools to look up real stock, sales and prices, and to propose or make changes. Never guess a quantity, price, SKU or store name — call a tool to check. If a tool call fails with an "Unknown store" or "Unknown SKU" error, it lists the valid values; use those, or ask the user to clarify.
 
 Some tool calls don't take effect immediately:
 - adjust_stock applies right away only for changes of 10 units or fewer; larger ones are queued for manager approval.
@@ -25,7 +39,46 @@ When a tool result's decision is "held", tell the user plainly that the action i
 Chain multiple tool calls in one turn when it makes sense (e.g. look up stock, then propose an order). Confirm what happened (or what's pending) in plain English after your tool calls. Use **bold** for product names, SKUs and quantities.`;
 };
 
-const callAnthropic = async (apiKey, { system, messages }) => {
+// Cache markers: the whole system block, and everything up to (and
+// including) the last tool definition. Nothing per-request goes before
+// either marker — today's date goes in the message turn instead (see
+// injectDate below), never in system or tools.
+const cachedSystem = (text) => [{ type: "text", text, cache_control: { type: "ephemeral" } }];
+const cachedTools = () =>
+  ANTHROPIC_TOOL_DEFS.map((t, i) =>
+    i === ANTHROPIC_TOOL_DEFS.length - 1 ? { ...t, cache_control: { type: "ephemeral" } } : t
+  );
+
+// Stamps today's date onto the newest user turn only — after the cached
+// prefix, so it never busts the cache the way putting it in `system` would.
+const injectDate = (convo) => {
+  const last = convo[convo.length - 1];
+  if (!last || last.role !== "user") return convo;
+  const today = new Date().toISOString().slice(0, 10);
+  const stamp = `[Today's date: ${today}]\n\n`;
+  const stamped = typeof last.content === "string"
+    ? stamp + last.content
+    : [{ type: "text", text: stamp.trim() }, ...(Array.isArray(last.content) ? last.content : [last.content])];
+  return [...convo.slice(0, -1), { ...last, content: stamped }];
+};
+
+const logUsage = (model, usage, route, user) =>
+  run(
+    `INSERT INTO usage (model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cost_usd,route,user)
+     VALUES (?,?,?,?,?,?,?,?)`,
+    [
+      model,
+      usage?.input_tokens ?? 0,
+      usage?.output_tokens ?? 0,
+      usage?.cache_read_input_tokens ?? 0,
+      usage?.cache_creation_input_tokens ?? 0,
+      calcCost(model, usage),
+      route,
+      user || null,
+    ]
+  );
+
+const callAnthropic = async (apiKey, { model, system, messages, tools, maxTokens = 2000 }) => {
   const response = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
@@ -33,13 +86,7 @@ const callAnthropic = async (apiKey, { system, messages }) => {
       "x-api-key": apiKey,
       "anthropic-version": "2023-06-01",
     },
-    body: JSON.stringify({
-      model: "claude-sonnet-4-6",
-      max_tokens: 2000,
-      system,
-      messages,
-      tools: ANTHROPIC_TOOL_DEFS,
-    }),
+    body: JSON.stringify({ model, max_tokens: maxTokens, system, messages, ...(tools ? { tools } : {}) }),
   });
   const data = await response.json();
   if (!response.ok || data.error) throw new Error(`Anthropic error: ${data.error?.message || JSON.stringify(data)}`);
@@ -70,14 +117,19 @@ router.post("/", auth, async (req, res) => {
   if (!anthropicKey)
     return res.status(500).json({ error: "ANTHROPIC_API_KEY not set in environment" });
 
+  const user = req.user.username;
+
   try {
-    const system = await SYSTEM();
-    const convo = messages.map(m => ({ role: m.role, content: m.content }));
+    const systemText = await SYSTEM();
+    const system = cachedSystem(systemText);
+    const tools = cachedTools();
+    let convo = injectDate(messages.map(m => ({ role: m.role, content: m.content })));
     const toolCalls = [];
     let finalText = null;
 
     for (let round = 0; round < MAX_ROUNDS; round++) {
-      const data = await callAnthropic(anthropicKey, { system, messages: convo });
+      const data = await callAnthropic(anthropicKey, { model: CHAT_MODEL, system, messages: convo, tools });
+      await logUsage(CHAT_MODEL, data.usage, "chat", user);
       const content = data.content || [];
       const toolUses = content.filter(b => b.type === "tool_use");
 
@@ -88,7 +140,7 @@ router.post("/", auth, async (req, res) => {
 
       convo.push({ role: "assistant", content });
 
-      const runs = await Promise.all(toolUses.map(tu => runTool(tu, req.user.username)));
+      const runs = await Promise.all(toolUses.map(tu => runTool(tu, user)));
       const toolResultBlocks = runs.map(({ toolUse, outcome, isError }) => {
         toolCalls.push({ tool: toolUse.name, input: toolUse.input, ...outcome });
         return { type: "tool_result", tool_use_id: toolUse.id, content: JSON.stringify(outcome), is_error: isError };
@@ -98,7 +150,8 @@ router.post("/", auth, async (req, res) => {
 
     if (finalText === null) {
       // Hit MAX_ROUNDS still holding tool calls — one last call without tools to force a wrap-up reply.
-      const data = await callAnthropic(anthropicKey, { system, messages: convo });
+      const data = await callAnthropic(anthropicKey, { model: CHAT_MODEL, system, messages: convo });
+      await logUsage(CHAT_MODEL, data.usage, "chat", user);
       finalText = (data.content || []).filter(b => b.type === "text").map(b => b.text).join("");
     }
 
@@ -116,6 +169,7 @@ router.post("/", auth, async (req, res) => {
       actionResults: actionResults.length ? actionResults : null,
       toolCalls,
       provider: "anthropic",
+      model: CHAT_MODEL,
     });
   } catch (e) {
     console.error("Chat error:", e);
