@@ -37,9 +37,11 @@ beforeEach(() => {
 // ── GET /api/inventory ────────────────────────────────────────────────────────
 
 describe("GET /api/inventory", () => {
+  const auth = () => ({ Authorization: `Bearer ${adminToken}` });
+
   test("returns all inventory with joined fields", async () => {
     db.all.mockResolvedValueOnce([MOCK_INV]);
-    const res = await request(app).get("/api/inventory");
+    const res = await request(app).get("/api/inventory").set(auth());
     expect(res.status).toBe(200);
     expect(res.body[0]).toHaveProperty("product_name");
     expect(res.body[0]).toHaveProperty("low_stock");
@@ -47,7 +49,7 @@ describe("GET /api/inventory", () => {
 
   test("filters by outlet_id when provided", async () => {
     db.all.mockResolvedValueOnce([MOCK_INV]);
-    await request(app).get("/api/inventory?outlet_id=1");
+    await request(app).get("/api/inventory?outlet_id=1").set(auth());
     expect(db.all).toHaveBeenCalledWith(
       expect.stringContaining("WHERE i.outlet_id=?"),
       expect.arrayContaining(["1"])
@@ -55,34 +57,36 @@ describe("GET /api/inventory", () => {
   });
 
   test("returns empty array when no inventory rows exist", async () => {
-    const res = await request(app).get("/api/inventory");
+    const res = await request(app).get("/api/inventory").set(auth());
     expect(res.status).toBe(200);
     expect(res.body).toEqual([]);
   });
 
-  test("does not require authentication", async () => {
+  test("returns 401 without auth token", async () => {
     const res = await request(app).get("/api/inventory");
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(401);
   });
 });
 
 // ── GET /api/inventory/alerts ─────────────────────────────────────────────────
 
 describe("GET /api/inventory/alerts", () => {
+  const auth = () => ({ Authorization: `Bearer ${adminToken}` });
+
   test("returns only low-stock items", async () => {
     db.all.mockResolvedValueOnce([{ ...MOCK_INV, quantity: 3, low_stock: 1 }]);
-    const res = await request(app).get("/api/inventory/alerts");
+    const res = await request(app).get("/api/inventory/alerts").set(auth());
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(1);
   });
 
   test("returns empty array when nothing is low on stock", async () => {
-    const res = await request(app).get("/api/inventory/alerts");
+    const res = await request(app).get("/api/inventory/alerts").set(auth());
     expect(res.body).toEqual([]);
   });
 
   test("queries quantity <= threshold (boundary-inclusive)", async () => {
-    await request(app).get("/api/inventory/alerts");
+    await request(app).get("/api/inventory/alerts").set(auth());
     // alerts route calls all(sql) with no params array — check the SQL only
     expect(db.all).toHaveBeenCalledWith(
       expect.stringContaining("quantity <= i.low_stock_threshold")
@@ -92,13 +96,49 @@ describe("GET /api/inventory/alerts", () => {
   test("item at exactly the threshold boundary is considered low stock", async () => {
     // quantity == low_stock_threshold → quantity <= threshold is true → low_stock
     db.all.mockResolvedValueOnce([{ ...MOCK_INV, quantity: 5, low_stock_threshold: 5, low_stock: 1 }]);
-    const res = await request(app).get("/api/inventory/alerts");
+    const res = await request(app).get("/api/inventory/alerts").set(auth());
     expect(res.body[0].low_stock).toBe(1);
   });
 
-  test("does not require authentication", async () => {
+  test("returns 401 without auth token", async () => {
     const res = await request(app).get("/api/inventory/alerts");
+    expect(res.status).toBe(401);
+  });
+});
+
+// ── GET /api/inventory/overview ────────────────────────────────────────────────
+
+describe("GET /api/inventory/overview", () => {
+  const auth = () => ({ Authorization: `Bearer ${adminToken}` });
+
+  test("returns 401 without auth", async () => {
+    const res = await request(app).get("/api/inventory/overview");
+    expect(res.status).toBe(401);
+  });
+
+  test("computes daysOfCover from quantity and 30-day sales velocity", async () => {
+    db.all.mockResolvedValueOnce([
+      { id: 1, name: "Dark Roast", sku: "COF-001", price: 10, category_name: "Coffee",
+        outlet_id: 1, outlet_name: "Main Store", quantity: 60, threshold: 5, sold30d: 30 },
+    ]);
+    const res = await request(app).get("/api/inventory/overview").set(auth());
     expect(res.status).toBe(200);
+    // avgDaily = 1 -> 60/1 = 60
+    expect(res.body[0].daysOfCover).toBe(60);
+  });
+
+  test("daysOfCover is null (not Infinity/NaN) when there's no recent sales velocity", async () => {
+    db.all.mockResolvedValueOnce([
+      { id: 1, name: "Dark Roast", sku: "COF-001", price: 10, category_name: "Coffee",
+        outlet_id: 1, outlet_name: "Main Store", quantity: 60, threshold: 5, sold30d: 0 },
+    ]);
+    const res = await request(app).get("/api/inventory/overview").set(auth());
+    expect(res.body[0].daysOfCover).toBeNull();
+  });
+
+  test("filters by outlet_id when provided", async () => {
+    await request(app).get("/api/inventory/overview?outlet_id=2").set(auth());
+    expect(db.all).toHaveBeenCalledWith(expect.stringContaining("WHERE p.outlet_id = ?"), ["2"]);
   });
 });
 

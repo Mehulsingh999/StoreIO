@@ -4,5 +4,13 @@ backend/node_modules/
 frontend/node_modules/
 frontend/dist/
 backend/db/store.db
+backend/tests/.tmp-bills-test/
+backend/db/bills/
+evals/bills/
+*.traineddata
+*.db
+.env
+.env.*
 backend/.env
+frontend/.env
 .DS_Store

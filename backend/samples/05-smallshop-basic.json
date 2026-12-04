@@ -1,0 +1,18 @@
+{
+  "file": "05-smallshop-basic",
+  "supplier": "Smallshop Distributors",
+  "invoice_number": "SS-004",
+  "date": "2026-11-25",
+  "lines": [
+    {
+      "description": "Orange Pressed Juice",
+      "qty": 15,
+      "unit_price": 3.75,
+      "line_total": 56.25
+    }
+  ],
+  "subtotal": 56.25,
+  "tax": 0,
+  "total": 56.25,
+  "notes": "Single-line, no-tax bill — the simplest case."
+}

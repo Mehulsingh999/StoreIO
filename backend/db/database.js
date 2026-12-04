@@ -122,17 +122,125 @@ const SCHEMA = `
     role          TEXT NOT NULL DEFAULT 'manager',
     outlet_id     INTEGER
   );
+  CREATE TABLE IF NOT EXISTS approvals (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    type       TEXT NOT NULL,
+    payload    TEXT NOT NULL,
+    reason     TEXT DEFAULT '',
+    status     TEXT NOT NULL DEFAULT 'pending',
+    created_by TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    decided_by TEXT,
+    decided_at DATETIME
+  );
+  CREATE TABLE IF NOT EXISTS audit_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    tool       TEXT NOT NULL,
+    args       TEXT NOT NULL,
+    decision   TEXT NOT NULL,
+    reason     TEXT DEFAULT '',
+    user       TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS suppliers (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL UNIQUE,
+    email      TEXT DEFAULT '',
+    contact    TEXT DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS supplier_prices (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    supplier_id    INTEGER NOT NULL,
+    sku            TEXT NOT NULL,
+    agreed_price   REAL NOT NULL,
+    effective_date DATE NOT NULL DEFAULT (date('now'))
+  );
+  CREATE TABLE IF NOT EXISTS bills (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    supplier_id       INTEGER,
+    supplier_name_raw TEXT,
+    invoice_number    TEXT,
+    bill_date         TEXT,
+    store_id          INTEGER NOT NULL,
+    image_path        TEXT NOT NULL,
+    status            TEXT NOT NULL DEFAULT 'processing',
+    subtotal          REAL,
+    tax               REAL,
+    total             REAL,
+    model_used        TEXT,
+    checks            TEXT,
+    created_by        TEXT,
+    created_at        DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS bill_lines (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    bill_id            INTEGER NOT NULL,
+    description        TEXT NOT NULL,
+    qty                REAL NOT NULL,
+    unit_price         REAL NOT NULL,
+    line_total         REAL NOT NULL,
+    printed_row        INTEGER,
+    sku                TEXT,
+    product_id         INTEGER,
+    match_confidence   REAL,
+    overcharge_amount  REAL NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS sales (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    product_id INTEGER NOT NULL,
+    outlet_id  INTEGER NOT NULL,
+    qty        REAL NOT NULL,
+    unit_price REAL DEFAULT 0,
+    sale_date  DATE NOT NULL,
+    source     TEXT NOT NULL DEFAULT 'csv',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS insights (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    type        TEXT NOT NULL,
+    severity    TEXT NOT NULL DEFAULT 'info',
+    store_id    INTEGER,
+    sku         TEXT,
+    supplier_id INTEGER,
+    impact_usd  REAL DEFAULT 0,
+    explanation TEXT NOT NULL,
+    created_at  DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS usage (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    model               TEXT NOT NULL,
+    input_tokens        INTEGER NOT NULL DEFAULT 0,
+    output_tokens       INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens   INTEGER NOT NULL DEFAULT 0,
+    cache_write_tokens  INTEGER NOT NULL DEFAULT 0,
+    cost_usd            REAL NOT NULL DEFAULT 0,
+    route               TEXT NOT NULL,
+    user                TEXT,
+    created_at          DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
 `;
 
 // ── Seed ─────────────────────────────────────────────────────────────────────
+// Seeds exactly one admin account on first boot, from env vars — there is no
+// hardcoded default login. Gated on the users table (not outlets), so it
+// still seeds on a fresh DB that already has catalog data for some reason.
 const seed = () => {
-  const count = _db.exec("SELECT COUNT(*) FROM outlets")[0]?.values[0]?.[0] ?? 0;
-  if (count > 0) return;
-  console.log("🌱 Seeding database…");
-  _db.run("INSERT OR IGNORE INTO users (username,password_hash,role) VALUES (?,?,?)",
-    ["boss", bcrypt.hashSync("boss123", 10), "admin"]);
+  const userCount = _db.exec("SELECT COUNT(*) FROM users")[0]?.values[0]?.[0] ?? 0;
+  if (userCount > 0) return;
+
+  const { ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
+  if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
+    console.warn("⚠️  No admin account exists yet, and ADMIN_EMAIL/ADMIN_PASSWORD are not set.");
+    console.warn("    Set both in .env and restart the server to create the first admin account.");
+    return;
+  }
+
+  console.log("🌱 Seeding admin account…");
+  _db.run("INSERT INTO users (username,password_hash,role) VALUES (?,?,?)",
+    [ADMIN_EMAIL, bcrypt.hashSync(ADMIN_PASSWORD, 10), "admin"]);
   persist(true);
-  console.log("✅ Seeded — login: boss / boss123");
+  console.log(`✅ Seeded admin account: ${ADMIN_EMAIL}`);
 };
 
 // ── Init ──────────────────────────────────────────────────────────────────────

@@ -1,165 +1,114 @@
 // backend/routes/chat.js
 const router = require("express").Router();
-const { run, get, all } = require("../db/database");
+const { all, run } = require("../db/database");
+const { auth } = require("../middleware/auth");
+const { TOOL_MAP, ANTHROPIC_TOOL_DEFS } = require("../tools");
+const policy = require("../policy");
+const { calcCost } = require("../pricing");
 
-// ── Build AI context ──────────────────────────────────────────────────────────
-const buildContext = async () => {
-  const [outlets, cats, rows] = await Promise.all([
-    all("SELECT id, name, address FROM outlets ORDER BY name"),
-    all(`SELECT c.id, c.name, c.parent_id, c.outlet_id, o.name AS outlet_name
-         FROM categories c JOIN outlets o ON o.id=c.outlet_id ORDER BY o.name, c.name`),
-    all(`
-      SELECT i.quantity, i.low_stock_threshold,
-        p.id AS product_id, p.name AS product, p.price,
-        o.id AS outlet_id, o.name AS outlet,
-        c.id AS cat_id, c.name AS category, c.parent_id,
-        (SELECT name FROM categories WHERE id=c.parent_id)                              AS parent_cat,
-        (SELECT name FROM categories WHERE id=(SELECT parent_id FROM categories WHERE id=c.parent_id)) AS grandparent_cat,
-        (i.quantity <= i.low_stock_threshold) AS low_stock
-      FROM inventory i
-      JOIN products p ON p.id=i.product_id
-      JOIN outlets  o ON o.id=i.outlet_id
-      JOIN categories c ON c.id=p.category_id
-      ORDER BY o.name, grandparent_cat, parent_cat, c.name, p.name
-    `),
-  ]);
+const MAX_ROUNDS = 6;
+const CHAT_MODEL = process.env.CHAT_MODEL || "claude-haiku-4-5";
 
-  const lines = [
-    "=== StoreIO — Inventory System ===",
-    `Outlets (${outlets.length}):`,
-    ...outlets.map(o => `  [ID:${o.id}] ${o.name}${o.address ? ` — ${o.address}` : ""}`),
-    "",
-    `Categories (${cats.length}):`,
-    ...cats.map(c => {
-      const parent = cats.find(p => p.id === c.parent_id);
-      return `  [ID:${c.id}] ${parent ? parent.name + " > " : ""}${c.name} (outlet: ${c.outlet_name}, outlet_id:${c.outlet_id})`;
-    }),
-    "",
-    "Inventory:",
-  ];
+// Static across every request — no date, no username, nothing per-request —
+// so the whole block is eligible for Anthropic's prompt cache. A per-request
+// "store directory" (names + counts, not full inventory) is included: it
+// only changes when the catalog changes, not on every message.
+const SYSTEM = async () => {
+  const stores = await all(`
+    SELECT o.name,
+      (SELECT COUNT(*) FROM categories c WHERE c.outlet_id = o.id) AS categories,
+      (SELECT COUNT(*) FROM products p   WHERE p.outlet_id = o.id) AS products
+    FROM outlets o ORDER BY o.name
+  `);
+  const directory = stores.length
+    ? stores.map(s => `  ${s.name} — ${s.categories} categories, ${s.products} products`).join("\n")
+    : "  (no stores exist yet)";
 
-  let lastOutlet = "";
-  for (const r of rows) {
-    if (r.outlet !== lastOutlet) {
-      lines.push(`\n  === ${r.outlet} (outlet_id:${r.outlet_id}) ===`);
-      lastOutlet = r.outlet;
-    }
-    const low = r.low_stock ? " ⚠️ LOW" : "";
-    lines.push(`    [product_id:${r.product_id}, cat_id:${r.cat_id}] ${r.product} — $${r.price} | Qty: ${r.quantity}${low}`);
-  }
+  return `You are StoreIO, an inventory management assistant for a multi-outlet retail business.
 
-  return lines.join("\n");
+Store directory:
+${directory}
+
+This is only a directory — not inventory data. You have tools to look up real stock, sales and prices, and to propose or make changes. Never guess a quantity, price, SKU or store name — call a tool to check. If a tool call fails with an "Unknown store" or "Unknown SKU" error, it lists the valid values; use those, or ask the user to clarify.
+
+Some tool calls don't take effect immediately:
+- adjust_stock applies right away only for changes of 10 units or fewer; larger ones are queued for manager approval.
+- propose_order and propose_transfer NEVER change stock themselves — every call to them queues a manager approval.
+When a tool result's decision is "held", tell the user plainly that the action is pending manager approval and has not taken effect yet — don't describe it as done.
+
+Chain multiple tool calls in one turn when it makes sense (e.g. look up stock, then propose an order). Confirm what happened (or what's pending) in plain English after your tool calls. Use **bold** for product names, SKUs and quantities.`;
 };
 
-// ── Execute <action> blocks ───────────────────────────────────────────────────
-const executeActions = async (reply, user = "AI Assistant") => {
-  const results = [];
-  const regex   = /<action>([\s\S]*?)<\/action>/g;
-  let match;
+// Cache markers: the whole system block, and everything up to (and
+// including) the last tool definition. Nothing per-request goes before
+// either marker — today's date goes in the message turn instead (see
+// injectDate below), never in system or tools.
+const cachedSystem = (text) => [{ type: "text", text, cache_control: { type: "ephemeral" } }];
+const cachedTools = () =>
+  ANTHROPIC_TOOL_DEFS.map((t, i) =>
+    i === ANTHROPIC_TOOL_DEFS.length - 1 ? { ...t, cache_control: { type: "ephemeral" } } : t
+  );
 
-  while ((match = regex.exec(reply)) !== null) {
-    try {
-      const action = JSON.parse(match[1].trim());
-
-      if (action.type === "update_inventory") {
-        const prev = await get(
-          "SELECT quantity FROM inventory WHERE product_id=? AND outlet_id=?",
-          [action.product_id, action.outlet_id]
-        );
-        const prevQty = prev?.quantity ?? 0;
-        await run(
-          `INSERT INTO inventory (product_id,outlet_id,quantity,low_stock_threshold) VALUES (?,?,?,5)
-           ON CONFLICT(product_id,outlet_id) DO UPDATE
-           SET quantity=excluded.quantity, updated_at=CURRENT_TIMESTAMP`,
-          [action.product_id, action.outlet_id, action.quantity]
-        );
-        await run(
-          "INSERT INTO restock_log (product_id,outlet_id,qty_added,note,by_user) VALUES (?,?,?,?,?)",
-          [action.product_id, action.outlet_id, action.quantity - prevQty, action.note || "", user]
-        );
-        results.push({ executed: true, type: "update_inventory", product_id: action.product_id, outlet_id: action.outlet_id, quantity: action.quantity });
-      }
-
-      else if (action.type === "add_outlet") {
-        const ex = await get("SELECT id FROM outlets WHERE name=?", [action.name]);
-        if (ex) {
-          results.push({ executed: false, type: "add_outlet", error: `Outlet "${action.name}" already exists` });
-        } else {
-          const r = await run("INSERT INTO outlets (name,address) VALUES (?,?)", [action.name, action.address || ""]);
-          results.push({ executed: true, type: "add_outlet", id: r.lastInsertRowid, name: action.name });
-        }
-      }
-
-      else if (action.type === "add_category") {
-        const ex = await get(
-          "SELECT id FROM categories WHERE name=? AND parent_id IS ? AND outlet_id=?",
-          [action.name, action.parent_id || null, action.outlet_id]
-        );
-        if (ex) {
-          results.push({ executed: false, type: "add_category", error: `Category "${action.name}" already exists` });
-        } else {
-          const r = await run(
-            "INSERT INTO categories (name,parent_id,outlet_id) VALUES (?,?,?)",
-            [action.name, action.parent_id || null, action.outlet_id]
-          );
-          results.push({ executed: true, type: "add_category", id: r.lastInsertRowid, name: action.name });
-        }
-      }
-
-      else if (action.type === "add_product") {
-        const r = await run(
-          "INSERT INTO products (name,category_id,outlet_id,price,sku) VALUES (?,?,?,?,?)",
-          [action.name, action.category_id, action.outlet_id, action.price || 0, action.sku || null]
-        );
-        const pid = r.lastInsertRowid;
-        await run(
-          "INSERT OR IGNORE INTO inventory (product_id,outlet_id,quantity,low_stock_threshold) VALUES (?,?,?,?)",
-          [pid, action.outlet_id, action.quantity || 0, action.low_stock_threshold || 5]
-        );
-        results.push({ executed: true, type: "add_product", id: pid, name: action.name, outlet_id: action.outlet_id, price: action.price || 0 });
-      }
-
-    } catch (e) {
-      results.push({ executed: false, error: e.message });
-    }
-  }
-
-  return results.length ? results : null;
+// Stamps today's date onto the newest user turn only — after the cached
+// prefix, so it never busts the cache the way putting it in `system` would.
+const injectDate = (convo) => {
+  const last = convo[convo.length - 1];
+  if (!last || last.role !== "user") return convo;
+  const today = new Date().toISOString().slice(0, 10);
+  const stamp = `[Today's date: ${today}]\n\n`;
+  const stamped = typeof last.content === "string"
+    ? stamp + last.content
+    : [{ type: "text", text: stamp.trim() }, ...(Array.isArray(last.content) ? last.content : [last.content])];
+  return [...convo.slice(0, -1), { ...last, content: stamped }];
 };
 
-// ── System prompt ─────────────────────────────────────────────────────────────
-const SYSTEM = (context) => `You are StoreIO — an intelligent inventory management assistant for any retail business.
+const logUsage = (model, usage, route, user) =>
+  run(
+    `INSERT INTO usage (model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cost_usd,route,user)
+     VALUES (?,?,?,?,?,?,?,?)`,
+    [
+      model,
+      usage?.input_tokens ?? 0,
+      usage?.output_tokens ?? 0,
+      usage?.cache_read_input_tokens ?? 0,
+      usage?.cache_creation_input_tokens ?? 0,
+      calcCost(model, usage),
+      route,
+      user || null,
+    ]
+  );
 
-${context}
+const callAnthropic = async (apiKey, { model, system, messages, tools, maxTokens = 2000 }) => {
+  const response = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+    },
+    body: JSON.stringify({ model, max_tokens: maxTokens, system, messages, ...(tools ? { tools } : {}) }),
+  });
+  const data = await response.json();
+  if (!response.ok || data.error) throw new Error(`Anthropic error: ${data.error?.message || JSON.stringify(data)}`);
+  return data;
+};
 
-You can answer questions AND make live changes using <action> tags. Actions execute immediately.
+// Runs one tool_use block through validation + the policy gate.
+// Never throws — failures become a tool_result with is_error: true.
+const runTool = async (toolUse, user) => {
+  const tool = TOOL_MAP[toolUse.name];
+  try {
+    if (!tool) throw new Error(`Unknown tool "${toolUse.name}"`);
+    const validated = await tool.validate(toolUse.input || {});
+    const outcome = await policy.gate(toolUse.name, validated, tool, user);
+    return { toolUse, outcome, isError: false };
+  } catch (e) {
+    return { toolUse, outcome: { decision: "error", error: e.message }, isError: true };
+  }
+};
 
-## ACTIONS (chain multiple in one reply)
-
-Set inventory quantity:
-<action>{"type":"update_inventory","product_id":1,"outlet_id":1,"quantity":50,"note":"reason"}</action>
-
-Add a new store location:
-<action>{"type":"add_outlet","name":"Downtown Branch","address":"456 Main St"}</action>
-
-Add a top-level category:
-<action>{"type":"add_category","name":"Electronics","outlet_id":1,"parent_id":null}</action>
-
-Add a subcategory (use existing category id as parent_id):
-<action>{"type":"add_category","name":"Headphones","outlet_id":1,"parent_id":3}</action>
-
-Add a new product:
-<action>{"type":"add_product","name":"Widget Pro","category_id":4,"outlet_id":1,"price":29.99,"sku":"WGT-001","quantity":20,"low_stock_threshold":5}</action>
-
-## RULES
-- Confirm all actions in plain English after the <action> tags.
-- If info is missing (which outlet? which category?), ASK before acting.
-- Never guess IDs. Use only IDs from the context above.
-- For multi-step setup (add category THEN product), include both actions in one reply — categories run first.
-- Format responses clearly using **bold** for product names and quantities.`;
-
-// ── POST /api/chat ────────────────────────────────────────────────────────────
-router.post("/", async (req, res) => {
+// POST /api/chat
+router.post("/", auth, async (req, res) => {
   const { messages } = req.body;
   if (!Array.isArray(messages) || !messages.length)
     return res.status(400).json({ error: "messages array required" });
@@ -168,38 +117,60 @@ router.post("/", async (req, res) => {
   if (!anthropicKey)
     return res.status(500).json({ error: "ANTHROPIC_API_KEY not set in environment" });
 
+  const user = req.user.username;
+
   try {
-    const context = await buildContext();
-    const system  = SYSTEM(context);
+    const systemText = await SYSTEM();
+    const system = cachedSystem(systemText);
+    const tools = cachedTools();
+    let convo = injectDate(messages.map(m => ({ role: m.role, content: m.content })));
+    const toolCalls = [];
+    let finalText = null;
 
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": anthropicKey,
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-6",
-        max_tokens: 2000,
-        system,
-        messages,
-      }),
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      const data = await callAnthropic(anthropicKey, { model: CHAT_MODEL, system, messages: convo, tools });
+      await logUsage(CHAT_MODEL, data.usage, "chat", user);
+      const content = data.content || [];
+      const toolUses = content.filter(b => b.type === "tool_use");
+
+      if (!toolUses.length) {
+        finalText = content.filter(b => b.type === "text").map(b => b.text).join("");
+        break;
+      }
+
+      convo.push({ role: "assistant", content });
+
+      const runs = await Promise.all(toolUses.map(tu => runTool(tu, user)));
+      const toolResultBlocks = runs.map(({ toolUse, outcome, isError }) => {
+        toolCalls.push({ tool: toolUse.name, input: toolUse.input, ...outcome });
+        return { type: "tool_result", tool_use_id: toolUse.id, content: JSON.stringify(outcome), is_error: isError };
+      });
+      convo.push({ role: "user", content: toolResultBlocks });
+    }
+
+    if (finalText === null) {
+      // Hit MAX_ROUNDS still holding tool calls — one last call without tools to force a wrap-up reply.
+      const data = await callAnthropic(anthropicKey, { model: CHAT_MODEL, system, messages: convo });
+      await logUsage(CHAT_MODEL, data.usage, "chat", user);
+      finalText = (data.content || []).filter(b => b.type === "text").map(b => b.text).join("");
+    }
+
+    // Keep the old shape so the current UI's action banner keeps working.
+    const actionResults = toolCalls
+      .filter(c => c.tool === "adjust_stock" || c.tool === "propose_order" || c.tool === "propose_transfer")
+      .map(c => {
+        if (c.decision === "allowed") return { executed: true, type: c.tool, ...c.result };
+        if (c.decision === "held")    return { executed: false, type: c.tool, error: `Pending manager approval (approval #${c.approvalId})` };
+        return { executed: false, type: c.tool, error: c.error };
+      });
+
+    res.json({
+      reply: (finalText || "").trim() || "(no response)",
+      actionResults: actionResults.length ? actionResults : null,
+      toolCalls,
+      provider: "anthropic",
+      model: CHAT_MODEL,
     });
-
-    const data = await response.json();
-    if (!response.ok || data.error)
-      return res.status(502).json({ error: `Anthropic error: ${data.error?.message || JSON.stringify(data)}` });
-
-    const reply = data.content?.filter(c => c.type === "text").map(c => c.text).join("") || "";
-
-    if (!reply) return res.status(502).json({ error: "Empty response from AI" });
-
-    const actionResults = await executeActions(reply);
-    const cleanReply    = reply.replace(/<action>[\s\S]*?<\/action>/g, "").trim();
-
-    res.json({ reply: cleanReply, actionResults, provider: "anthropic" });
-
   } catch (e) {
     console.error("Chat error:", e);
     res.status(500).json({ error: e.message });

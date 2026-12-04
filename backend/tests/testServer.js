@@ -9,6 +9,13 @@ const buildApp = () => {
   app.use("/api/catalog",   require("../routes/catalog"));
   app.use("/api/inventory", require("../routes/inventory"));
   app.use("/api/import",    require("../routes/import"));
+  app.use("/api/approvals", require("../routes/approvals"));
+  app.use("/api/usage",     require("../routes/usage"));
+  app.use("/api/bills",     require("../routes/bills"));
+  app.use("/api/agents",    require("../routes/agents"));
+  app.use("/api/suppliers", require("../routes/suppliers"));
+  app.use("/api/insights",  require("../routes/insights"));
+  app.use("/api/dashboard", require("../routes/dashboard"));
   app.get("/api/health",    (_, res) => res.json({ ok: true }));
   app.use((_, res) => res.status(404).json({ error: "Not found" }));
   app.use((err, _req, res, _next) => res.status(500).json({ error: "Internal server error" }));

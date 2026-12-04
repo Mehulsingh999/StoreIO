@@ -2,6 +2,7 @@
 const router = require("express").Router();
 const multer = require("multer");
 const XLSX   = require("xlsx");
+const { parse: parseCsv } = require("csv-parse/sync");
 const { run, get, batch } = require("../db/database");
 const { auth }            = require("../middleware/auth");
 
@@ -98,8 +99,72 @@ router.post("/excel", auth, upload.single("file"), async (req, res) => {
   res.json({ ...results, total: rows.length });
 });
 
+// ── POST /api/import/sales ───────────────────────────────────────────────────
+// CSV columns: date, store, sku, qty, price. An optional `mapping` field
+// (JSON: { canonicalName: actualCsvColumnName }) lets the UI's column-mapping
+// step handle a POS export that uses different header names.
+router.post("/sales", auth, upload.single("file"), async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: "No file uploaded" });
+
+  let mapping = {};
+  try { mapping = req.body.mapping ? JSON.parse(req.body.mapping) : {}; } catch { /* ignore bad mapping JSON, fall back to defaults */ }
+  const col = (canonical) => mapping[canonical] || canonical;
+
+  let rows;
+  try {
+    rows = parseCsv(req.file.buffer, { columns: true, skip_empty_lines: true, trim: true });
+  } catch {
+    return res.status(400).json({ error: "Could not parse CSV file" });
+  }
+  if (!rows.length) return res.status(400).json({ error: "Empty file" });
+
+  const results = { imported: 0, skipped: 0, errors: [] };
+
+  await batch(async () => {
+    for (const [idx, row] of rows.entries()) {
+      try {
+        const storeName = String(row[col("store")] ?? "").trim();
+        const sku       = String(row[col("sku")] ?? "").trim();
+        const dateStr   = String(row[col("date")] ?? "").trim();
+        const qty       = parseFloat(row[col("qty")]);
+        const price     = parseFloat(row[col("price")]) || 0;
+
+        if (!storeName || !sku || !dateStr || !Number.isFinite(qty)) { results.skipped++; continue; }
+
+        const outlet = await get("SELECT id FROM outlets WHERE name=? COLLATE NOCASE", [storeName]);
+        if (!outlet) { results.errors.push(`Row ${idx + 2}: unknown store '${storeName}'`); continue; }
+
+        const product = await get("SELECT id FROM products WHERE sku=? COLLATE NOCASE AND outlet_id=?", [sku, outlet.id]);
+        if (!product) { results.errors.push(`Row ${idx + 2}: unknown SKU '${sku}' at ${storeName}`); continue; }
+
+        await run(
+          "INSERT INTO sales (product_id,outlet_id,qty,unit_price,sale_date,source) VALUES (?,?,?,?,?,?)",
+          [product.id, outlet.id, qty, price, dateStr, "csv"]
+        );
+        results.imported++;
+      } catch (e) {
+        results.errors.push(`Row ${idx + 2}: ${e.message}`);
+      }
+    }
+  });
+
+  res.json({ ...results, total: rows.length });
+});
+
+// GET /api/import/sales/columns — peeks at a CSV's header row, for the UI's
+// column-mapping step, without importing anything.
+router.post("/sales/preview", auth, upload.single("file"), async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: "No file uploaded" });
+  try {
+    const rows = parseCsv(req.file.buffer, { columns: true, skip_empty_lines: true, trim: true, to: 3 });
+    res.json({ columns: rows.length ? Object.keys(rows[0]) : [], sample: rows });
+  } catch {
+    res.status(400).json({ error: "Could not parse CSV file" });
+  }
+});
+
 // ── GET /api/import/template ─────────────────────────────────────────────────
-router.get("/template", (_, res) => {
+router.get("/template", auth, (_, res) => {
   const ws = XLSX.utils.aoa_to_sheet([
     ["outlet", "category", "subcategory", "sub_subcategory", "product", "price", "quantity", "sku"],
     ["Main Store", "Beverages", "Coffee",  "",          "Dark Roast Blend",   14.99, 30, "BEV-COF-001"],
