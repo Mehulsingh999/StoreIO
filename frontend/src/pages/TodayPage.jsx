@@ -40,7 +40,7 @@ export default function TodayPage() {
   return (
     <div style={{ padding: "32px 40px", maxWidth: 1200 }}>
       <div style={{ marginBottom: 32 }}>
-        <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 6 }}>{greeting()}, {user?.username ?? "there"}</div>
+        <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 6 }}>{greeting()}, {user?.display_name || user?.username || "there"}</div>
         <div style={{ fontFamily: "var(--font-serif)", fontSize: 13, color: "var(--muted)", marginBottom: 2 }}>Money caught this month</div>
         <div className="si-mono" style={{ fontFamily: "var(--font-serif)", fontStyle: "italic", fontSize: 56, color: "var(--money)", lineHeight: 1 }}>
           ${loading ? "—" : (today?.moneyCaughtMonth ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}

@@ -123,4 +123,9 @@ export const api = {
       body: fd,
     }).then(r => r.json());
   },
+
+  // Demo data
+  getDemoStatus: () => req("/api/demo/status"),
+  loadDemoData:  () => req("/api/demo/load", { method: "POST" }),
+  clearDemoData: () => req("/api/demo/clear", { method: "POST" }),
 };

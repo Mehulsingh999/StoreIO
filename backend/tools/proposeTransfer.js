@@ -34,7 +34,7 @@ module.exports = {
     }
     const qty = positiveInt(input.qty, "qty");
     return {
-      sku: fromProduct.sku, qty,
+      sku: fromProduct.sku, qty, unit_price: fromProduct.price, product_name: fromProduct.name,
       from_store: fromStore.name, from_store_id: fromStore.id, from_product_id: fromProduct.id,
       to_store: toStore.name, to_store_id: toStore.id, to_product_id: toProduct.id,
     };

@@ -59,6 +59,20 @@ const cheapestSupplierFor = async (sku) => {
   return row || null;
 };
 
+// True if a pending order/transfer approval already covers this sku+store —
+// so a re-run of the agent (daily cron, or a manual trigger) doesn't pile up
+// duplicate proposals for the same thing while one is still waiting on the manager.
+const hasPendingProposal = async (actionType, sku, outletId) => {
+  const rows = await all("SELECT payload FROM approvals WHERE type=? AND status='pending'", [actionType]);
+  for (const r of rows) {
+    let p;
+    try { p = JSON.parse(r.payload); } catch { continue; }
+    if (actionType === "order" && p.store_id === outletId && (p.lines || []).some(l => l.sku === sku)) return true;
+    if (actionType === "transfer" && p.to_store_id === outletId && p.sku === sku) return true;
+  }
+  return false;
+};
+
 const otherStoresFor = async (sku, excludeOutletId) => {
   const rows = await all(`
     SELECT i.outlet_id AS outletId, o.name AS store, p.id AS productId, i.quantity AS onHand, ${SOLD_30D_SQL} AS sold30d
@@ -91,6 +105,8 @@ const runRestockAgent = async ({ apiKey } = {}) => {
     if (decision.action === "none") continue;
 
     if (decision.action === "transfer") {
+      if (await hasPendingProposal("transfer", c.sku, c.outletId)) continue;
+
       const donor = decision.donor;
       const desired = calcRestockQty(avgDaily, c.onHand);
       const spare = calcSpareQty(donor.avgDaily, donor.onHand);
@@ -107,6 +123,8 @@ const runRestockAgent = async ({ apiKey } = {}) => {
     }
 
     if (decision.action === "order") {
+      if (await hasPendingProposal("order", c.sku, c.outletId)) continue;
+
       const qty = calcRestockQty(avgDaily, c.onHand);
       const reason = await writeReason(apiKey, { action: "order", sku: c.sku, store: c.store, daysOfCover: dc, supplierName: decision.supplier.supplierName, qty });
       const outcome = await policy.gate("propose_order", {

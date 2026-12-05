@@ -5,6 +5,7 @@ import { Upload, Receipt, Loader2 } from "lucide-react";
 import { api } from "../api";
 import { useApp } from "../contexts/AppContext";
 import { Card, StatusPill, Empty, Button } from "../design/components";
+import { needsHumanReason } from "./BillDetailPage";
 
 export default function BillsPage() {
   const { outlets, selectedOutlet } = useApp();
@@ -76,6 +77,9 @@ export default function BillsPage() {
                 <div style={{ flex: 1 }}>
                   <div style={{ fontSize: 13, fontWeight: 600 }}>{b.supplier_name || b.supplier_name_raw}</div>
                   <div style={{ fontSize: 12, color: "var(--muted)" }}>{b.store_name} · {b.invoice_number || "—"} · {b.bill_date || ""}</div>
+                  {b.status === "needs_human" && (
+                    <div style={{ fontSize: 12, color: "var(--risk)", marginTop: 2 }}>{needsHumanReason(b.checks)}</div>
+                  )}
                 </div>
                 <div className="si-mono" style={{ fontSize: 13 }}>${(b.total ?? 0).toFixed(2)}</div>
                 <StatusPill status={b.status} />

@@ -13,7 +13,7 @@ jest.mock("../db/database", () => ({
 const db           = require("../db/database");
 const { buildApp } = require("./testServer");
 
-const SECRET    = "storeio-secret"; // default from auth.js
+const SECRET    = "storeio-secret-change-me"; // default from auth.js
 const MOCK_USER = {
   id: 1,
   username: "boss",

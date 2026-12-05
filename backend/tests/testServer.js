@@ -16,6 +16,7 @@ const buildApp = () => {
   app.use("/api/suppliers", require("../routes/suppliers"));
   app.use("/api/insights",  require("../routes/insights"));
   app.use("/api/dashboard", require("../routes/dashboard"));
+  app.use("/api/demo",      require("../routes/demo"));
   app.get("/api/health",    (_, res) => res.json({ ok: true }));
   app.use((_, res) => res.status(404).json({ error: "Not found" }));
   app.use((err, _req, res, _next) => res.status(500).json({ error: "Internal server error" }));

@@ -131,7 +131,8 @@ const processBill = async ({ imageBuffer, mediaType, imagePath, storeId, apiKey,
     }
 
     const receivePayload = {
-      bill_id: billId, store_id: storeId, supplier_id: supplierId,
+      bill_id: billId, store_id: storeId, supplier_id: supplierId, supplier_name: bill.supplier,
+      invoice_number: bill.invoice_number, total: bill.total,
       lines: matchedLines.map(l => ({ product_id: l.product_id, qty: l.qty, description: l.description })),
     };
     const receiveApprovalId = await policy.createApproval({
@@ -144,7 +145,7 @@ const processBill = async ({ imageBuffer, mediaType, imagePath, storeId, apiKey,
       creditApprovalId = await policy.createApproval({
         type: "credit_request",
         payload: {
-          bill_id: billId, supplier_id: supplierId, supplier_name: bill.supplier,
+          bill_id: billId, store_id: storeId, supplier_id: supplierId, supplier_name: bill.supplier,
           invoice_number: bill.invoice_number, total_overcharge: Number(totalOvercharge.toFixed(2)),
           lines: overchargeLines.map(l => ({ description: l.description, sku: l.sku, qty: l.qty, unit_price: l.unit_price, overcharge_amount: l.overcharge_amount })),
         },

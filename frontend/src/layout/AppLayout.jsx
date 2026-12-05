@@ -60,12 +60,15 @@ function StoreSwitcher() {
 }
 
 export default function AppLayout({ user, onLogout }) {
+  const displayName = user.display_name || user.username;
   const { theme, toggleTheme } = useTheme();
   const [pendingCount, setPendingCount] = useState(0);
+  const [hasDemoData, setHasDemoData] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
     api.getApprovals("pending").then(d => Array.isArray(d) && setPendingCount(d.length));
+    api.getDemoStatus().then(d => setHasDemoData(Boolean(d?.present)));
   }, []);
 
   return (
@@ -88,6 +91,11 @@ export default function AppLayout({ user, onLogout }) {
             <Sparkles size={15} color="#fff" />
           </div>
           <div style={{ fontFamily: "var(--font-serif)", fontSize: 20, fontStyle: "italic" }}>StoreIO</div>
+          {hasDemoData && (
+            <span className="si-pill" style={{ background: "var(--waiting-bg)", color: "var(--waiting)" }}>
+              Demo data
+            </span>
+          )}
         </div>
 
         <StoreSwitcher />
@@ -121,9 +129,9 @@ export default function AppLayout({ user, onLogout }) {
           </button>
           <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px" }}>
             <div style={{ width: 26, height: 26, borderRadius: "50%", background: "var(--ai)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 11, fontWeight: 700 }}>
-              {user.username?.[0]?.toUpperCase()}
+              {displayName?.[0]?.toUpperCase()}
             </div>
-            <div style={{ fontSize: 12, fontWeight: 600, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{user.username}</div>
+            <div style={{ fontSize: 12, fontWeight: 600, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{displayName}</div>
             <button onClick={onLogout} style={{ background: "none", border: "none", color: "var(--muted)", cursor: "pointer" }}>
               <LogOut size={14} />
             </button>

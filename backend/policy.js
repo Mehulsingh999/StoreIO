@@ -56,7 +56,8 @@ const gate = async (toolName, input, tool, user) => {
       await logAudit({ tool: toolName, args: input, decision: "allowed", reason: `|delta| <= ${ADJUST_LIMIT}`, user });
       return { decision: "allowed", result };
     }
-    const reason = `|delta|=${Math.abs(input.delta)} exceeds the auto-approve limit of ${ADJUST_LIMIT} units`;
+    const sign = input.delta > 0 ? "+" : "";
+    const reason = `Change of ${sign}${input.delta} units is over the ${ADJUST_LIMIT}-unit limit for automatic changes.`;
     const approvalId = await createApproval({ type: "adjustment", payload: input, reason, user });
     await logAudit({ tool: toolName, args: input, decision: "held", reason, user });
     return { decision: "held", approvalId, reason };

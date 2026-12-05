@@ -13,7 +13,7 @@ jest.mock("../db/database", () => ({
 const db           = require("../db/database");
 const { buildApp } = require("./testServer");
 
-const SECRET       = "storeio-secret";
+const SECRET       = "storeio-secret-change-me";
 const managerToken = jwt.sign({ id: 2, username: "mgr", role: "manager", outlet_id: null }, SECRET, { expiresIn: "1h" });
 const auth = () => ({ Authorization: `Bearer ${managerToken}` });
 

@@ -3,7 +3,7 @@ const jwt = require("jsonwebtoken");
 // Middleware reads the DB indirectly, but auth/admin don't touch DB — no mock needed.
 const { auth, admin } = require("../middleware/auth");
 
-const SECRET = "storeio-secret"; // default in middleware/auth.js
+const SECRET = "storeio-secret-change-me"; // default in middleware/auth.js
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
