@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { Check, X, Mail, Copy, ExternalLink, Package, Truck, Receipt, Banknote, AlertTriangle } from "lucide-react";
 import { api } from "../api";
+import { useApp } from "../contexts/AppContext";
 import { Card, Pill, Empty, Button, SectionTitle } from "../design/components";
 
 const TYPE_META = {
@@ -10,6 +11,49 @@ const TYPE_META = {
   adjustment:     { label: "Stock adjustment", Icon: AlertTriangle },
   receive_bill:   { label: "Receive bill", Icon: Receipt },
   credit_request: { label: "Credit request", Icon: Banknote },
+};
+
+// A dollar figure for every approval type — order/credit/receive already
+// carry a total; transfer and adjustment only carry a unit price, so the $
+// shown is qty (or |delta|) × unit_price.
+const impactFor = (a) => {
+  const p = a.payload || {};
+  if (p.total_overcharge != null) return p.total_overcharge;
+  if (p.total != null) return p.total;
+  if (a.type === "transfer" && p.unit_price != null) return p.qty * p.unit_price;
+  if (a.type === "adjustment" && p.unit_price != null) return Math.abs(p.delta) * p.unit_price;
+  return null;
+};
+
+// Every approval type's payload names products/stores a bit differently —
+// this normalizes them into one line each so the card always shows what's
+// involved, not just the free-text reason.
+const describeApproval = (a, outletById) => {
+  const p = a.payload || {};
+  const storeName = (id) => outletById[id]?.name;
+
+  if (a.type === "order") {
+    const lines = p.lines || [];
+    const product = lines.length === 1 ? lines[0].product_name || lines[0].sku : `${lines.length} items`;
+    return { product, store: p.store || storeName(p.store_id) };
+  }
+  if (a.type === "transfer") {
+    return { product: p.product_name || p.sku, store: `${p.from_store} → ${p.to_store}` };
+  }
+  if (a.type === "adjustment") {
+    return { product: p.product_name || p.sku, store: p.store };
+  }
+  if (a.type === "receive_bill") {
+    const lines = p.lines || [];
+    const product = lines.length === 1 ? lines[0].description : `${lines.length} line items`;
+    return { product: `${p.supplier_name ? p.supplier_name + " — " : ""}${product}`, store: storeName(p.store_id) };
+  }
+  if (a.type === "credit_request") {
+    const lines = p.lines || [];
+    const product = lines.length === 1 ? lines[0].description : `${lines.length} overcharged line${lines.length === 1 ? "" : "s"}`;
+    return { product: `${p.supplier_name ? p.supplier_name + " — " : ""}${product}`, store: storeName(p.store_id) };
+  }
+  return { product: null, store: null };
 };
 
 function CreditEmailPanel({ approval }) {
@@ -71,6 +115,8 @@ function CreditEmailPanel({ approval }) {
 }
 
 export default function ApprovalsPage() {
+  const { outlets } = useApp();
+  const outletById = Object.fromEntries((outlets || []).map(o => [o.id, o]));
   const [approvals, setApprovals] = useState([]);
   const [filter, setFilter] = useState("pending");
   const [loading, setLoading] = useState(true);
@@ -104,7 +150,8 @@ export default function ApprovalsPage() {
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {approvals.map(a => {
               const meta = TYPE_META[a.type] || { label: a.type, Icon: Package };
-              const impact = a.payload.total_overcharge ?? a.payload.total;
+              const impact = impactFor(a);
+              const { product, store } = describeApproval(a, outletById);
               return (
                 <Card key={a.id} className="si-fade-in">
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
@@ -114,6 +161,11 @@ export default function ApprovalsPage() {
                       </div>
                       <div>
                         <div style={{ fontSize: 13, fontWeight: 700 }}>{meta.label}</div>
+                        {(product || store) && (
+                          <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 1 }}>
+                            {product}{product && store ? " · " : ""}{store}
+                          </div>
+                        )}
                         <div style={{ fontSize: 13, color: "var(--ink-soft)", marginTop: 2 }}>{a.reason}</div>
                         {a.payload.needsReview && <Pill tone="risk" style={{ marginTop: 6 }}>flagged for review</Pill>}
                       </div>

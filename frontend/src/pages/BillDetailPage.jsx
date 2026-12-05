@@ -15,6 +15,21 @@ const CheckRow = ({ label, pass, notVerified, note }) => (
   </div>
 );
 
+// One line explaining why a bill landed on "needs_human", built from the
+// same math/OCR check results the Checks card below renders in detail.
+export const needsHumanReason = (checks) => {
+  if (!checks) return "A check failed and couldn't be resolved automatically.";
+  const reasons = [];
+  if (checks.math?.pass === false) reasons.push("the math didn't check out");
+  if (checks.ocr?.pass === false) {
+    const n = checks.ocr.mismatches?.length ?? 0;
+    reasons.push(n ? `OCR couldn't verify ${n} row${n === 1 ? "" : "s"}` : "OCR couldn't verify some rows");
+  }
+  if (!reasons.length) return "A check failed and couldn't be resolved automatically.";
+  const joined = reasons.join(" and ");
+  return joined[0].toUpperCase() + joined.slice(1) + ".";
+};
+
 export default function BillDetailPage() {
   const { id } = useParams();
   const [bill, setBill] = useState(null);
@@ -42,7 +57,12 @@ export default function BillDetailPage() {
           <div style={{ fontFamily: "var(--font-serif)", fontSize: 26 }}>{bill.supplier_name || bill.supplier_name_raw}</div>
           <div style={{ color: "var(--muted)", fontSize: 13 }}>{bill.store_name} · Invoice {bill.invoice_number || "—"} · {bill.bill_date}</div>
         </div>
-        <StatusPill status={bill.status} />
+        <div style={{ textAlign: "right" }}>
+          <StatusPill status={bill.status} />
+          {bill.status === "needs_human" && (
+            <div style={{ fontSize: 12, color: "var(--risk)", marginTop: 6, maxWidth: 220 }}>{needsHumanReason(checks)}</div>
+          )}
+        </div>
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.3fr)", gap: 20 }}>

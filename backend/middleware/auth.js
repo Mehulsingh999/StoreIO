@@ -1,6 +1,6 @@
 // backend/middleware/auth.js
 const jwt    = require("jsonwebtoken");
-const SECRET = process.env.JWT_SECRET || "storeio-secret";
+const SECRET = process.env.JWT_SECRET || "storeio-secret-change-me";
 
 const auth = (req, res, next) => {
   const h = req.headers.authorization;

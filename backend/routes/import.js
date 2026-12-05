@@ -137,9 +137,17 @@ router.post("/sales", auth, upload.single("file"), async (req, res) => {
         const product = await get("SELECT id FROM products WHERE sku=? COLLATE NOCASE AND outlet_id=?", [sku, outlet.id]);
         if (!product) { results.errors.push(`Row ${idx + 2}: unknown SKU '${sku}' at ${storeName}`); continue; }
 
-        await run(
+        const saleRes = await run(
           "INSERT INTO sales (product_id,outlet_id,qty,unit_price,sale_date,source) VALUES (?,?,?,?,?,?)",
           [product.id, outlet.id, qty, price, dateStr, "csv"]
+        );
+        // Mirrored into restock_log, dated to the sale itself (not import
+        // time) — the Restock Agent's days-of-cover math only reads
+        // restock_log (see tools/getSales.js), so an imported sale that
+        // never lands there can't count toward it.
+        await run(
+          "INSERT INTO restock_log (product_id,outlet_id,qty_added,note,by_user,created_at,source_sales_id) VALUES (?,?,?,?,?,?,?)",
+          [product.id, outlet.id, -qty, "sale (csv import)", "csv-import", `${dateStr} 12:00:00`, saleRes.lastInsertRowid]
         );
         results.imported++;
       } catch (e) {

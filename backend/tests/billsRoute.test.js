@@ -14,7 +14,7 @@ jest.mock("../bills/runOcr");
 const db     = require("../db/database");
 const runOcr = require("../bills/runOcr");
 
-const SECRET     = "storeio-secret";
+const SECRET     = "storeio-secret-change-me";
 const adminToken = jwt.sign({ id: 1, username: "boss", role: "admin", outlet_id: null }, SECRET, { expiresIn: "1h" });
 
 const toolUseResponse = (bill) => ({

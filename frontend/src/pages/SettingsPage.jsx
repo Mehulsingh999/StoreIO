@@ -1,6 +1,6 @@
 // src/pages/SettingsPage.jsx
-import { useRef, useState } from "react";
-import { Sun, Moon, Upload, Download, FileSpreadsheet, Plus, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Sun, Moon, Upload, Download, FileSpreadsheet, Plus, Trash2, Sparkles } from "lucide-react";
 import { api } from "../api";
 import { useApp } from "../contexts/AppContext";
 import { useTheme } from "../design/ThemeContext";
@@ -128,6 +128,67 @@ function StoresSection() {
   );
 }
 
+function DemoDataSection() {
+  const [present, setPresent] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [message, setMessage] = useState("");
+
+  const refresh = () => api.getDemoStatus().then(d => setPresent(Boolean(d?.present)));
+  useEffect(() => { refresh(); }, []);
+
+  const load = async () => {
+    setBusy(true); setMessage("");
+    const r = await api.loadDemoData();
+    setBusy(false);
+    setMessage(r.error ? r.error : `Demo data ready (${r.billsCreated} new bill${r.billsCreated === 1 ? "" : "s"}).`);
+    refresh();
+  };
+
+  const clear = async () => {
+    setBusy(true); setMessage("");
+    const r = await api.clearDemoData();
+    setBusy(false);
+    setConfirmClear(false);
+    setMessage(r.error ? r.error : "Demo data removed.");
+    refresh();
+  };
+
+  return (
+    <Card style={{ marginBottom: 18 }}>
+      <SectionTitle>Demo data</SectionTitle>
+      <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 12 }}>
+        A fixed set of sample suppliers, bills, overcharges and approvals for screenshots or a walkthrough —
+        separate from your real data, and safe to add or remove at any time.
+        {present != null && (
+          <span style={{ marginLeft: 6, color: present ? "var(--waiting)" : "var(--muted)" }}>
+            {present ? "Currently present." : "Not currently loaded."}
+          </span>
+        )}
+      </div>
+
+      {!confirmClear ? (
+        <div style={{ display: "flex", gap: 8 }}>
+          <Button variant="ghost" onClick={load} disabled={busy}><Sparkles size={13} /> Load demo data</Button>
+          <Button variant="ghost" onClick={() => setConfirmClear(true)} disabled={busy || !present}><Trash2 size={13} /> Clear demo data</Button>
+        </div>
+      ) : (
+        <div>
+          <div style={{ fontSize: 13, marginBottom: 10 }}>
+            This removes the demo suppliers, bills, approvals and insights (and nothing else). Continue?
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <Button variant="risk" onClick={clear} disabled={busy}>Yes, clear it</Button>
+            <Button variant="ghost" onClick={() => setConfirmClear(false)} disabled={busy}>Cancel</Button>
+          </div>
+        </div>
+      )}
+
+      {message && <div style={{ marginTop: 10, fontSize: 12, color: "var(--money)" }}>{message}</div>}
+    </Card>
+  );
+}
+
 export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const user = (() => { try { return JSON.parse(localStorage.getItem("user")); } catch { return null; } })();
@@ -155,11 +216,13 @@ export default function SettingsPage() {
 
       <Card style={{ marginBottom: 18 }}>
         <SectionTitle>Account</SectionTitle>
-        <div style={{ fontSize: 13 }}>{user?.username}</div>
+        <div style={{ fontSize: 13 }}>{user?.display_name || user?.username}</div>
         <div style={{ fontSize: 12, color: "var(--muted)", textTransform: "capitalize" }}>{user?.role}</div>
       </Card>
 
       <StoresSection />
+
+      <DemoDataSection />
 
       <Card style={{ marginBottom: 18 }}>
         <SectionTitle>Appearance</SectionTitle>

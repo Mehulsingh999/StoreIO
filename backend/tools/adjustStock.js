@@ -26,7 +26,10 @@ module.exports = {
     const delta = Number(input.delta);
     if (!Number.isInteger(delta) || delta === 0) throw new Error(`delta must be a non-zero whole number, got ${JSON.stringify(input.delta)}.`);
     const reason = requiredString(input.reason, "reason");
-    return { sku: product.sku, store: store.name, store_id: store.id, product_id: product.id, product_name: product.name, delta, reason };
+    return {
+      sku: product.sku, store: store.name, store_id: store.id, product_id: product.id,
+      product_name: product.name, delta, reason, unit_price: product.price,
+    };
   },
 
   // Applies the change directly. Called either by the policy gate (small
