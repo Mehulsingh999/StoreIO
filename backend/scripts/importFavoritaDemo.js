@@ -90,10 +90,12 @@ async function importDemo(folder) {
       const outlet = await run("INSERT INTO outlets (name, address) VALUES (?, ?)",
         [`Favorita #${s} ${info.city} ${SUFFIX}`, `${info.city}, ${info.state || ""} (Kaggle Favorita demo data)`]);
       const oid = outlet.lastInsertRowid;
-      const cat = await run("INSERT INTO categories (name, outlet_id) VALUES (?, ?)", ["Favorita product families", oid]);
       for (const fam of families) {
         const sku = "FAV-" + fam.replace(/[^A-Z0-9]+/gi, "-").toUpperCase();
         const name = fam.charAt(0) + fam.slice(1).toLowerCase();
+        // One category per Favorita family (not one blanket category), so "which category" questions
+        // are actually answerable — Favorita's family IS the category, it just arrives as a product field.
+        const cat = await run("INSERT INTO categories (name, outlet_id) VALUES (?, ?)", [name, oid]);
         const p = await run("INSERT INTO products (name, category_id, outlet_id, price, sku) VALUES (?,?,?,?,?)",
           [name, cat.lastInsertRowid, oid, 0, sku]);
         const pid = p.lastInsertRowid;
