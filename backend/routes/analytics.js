@@ -5,6 +5,7 @@ const router = require("express").Router();
 const { all, queryReadOnly } = require("../db/database");
 const { auth } = require("../middleware/auth");
 const { buildSeries, backtest, reorder, stockAlerts } = require("../analytics/forecast");
+const { weeklyTrend, byCategory } = require("../analytics/trend");
 const { weeklyFacts, checkNumbers, REVIEW_SYSTEM } = require("../analytics/review");
 const { askData } = require("../analytics/ask");
 const { makeClaude, MODEL } = require("../analytics/claude");
@@ -19,18 +20,20 @@ async function loadData(outletId) {
             SUM(s.qty) AS qty, SUM(s.qty * COALESCE(s.unit_price, 0)) AS revenue
      FROM sales s ${where} GROUP BY s.outlet_id, s.product_id, substr(s.sale_date, 1, 10)`, params);
   const outlets = new Map((await all("SELECT id, name FROM outlets")).map((o) => [o.id, o.name]));
-  const products = new Map((await all("SELECT id, name, sku, price FROM products")).map((p) => [p.id, p]));
+  const products = new Map((await all("SELECT id, name, sku, price, category_id FROM products")).map((p) => [p.id, p]));
+  const categories = new Map((await all("SELECT id, name FROM categories")).map((c) => [c.id, c.name]));
   const inv = await all(`SELECT product_id, outlet_id, quantity, low_stock_threshold FROM inventory ${outletId ? "WHERE outlet_id = ?" : ""}`, params);
   const onHand = new Map(inv.map((i) => [`${i.outlet_id}|${i.product_id}`, Number(i.quantity) || 0]));
   const price = new Map([...products.values()].flatMap((p) =>
     inv.filter((i) => i.product_id === p.id).map((i) => [`${i.outlet_id}|${p.id}`, Number(p.price) || 0])));
-  return { rows, outlets, products, inv, onHand, price, series: buildSeries(rows) };
+  return { rows, outlets, products, categories, inv, onHand, price, series: buildSeries(rows) };
 }
 
 const label = (d, r) => ({
   outlet: d.outlets.get(r.outlet_id) ?? `#${r.outlet_id}`,
   product: d.products.get(r.product_id)?.name ?? `#${r.product_id}`,
   sku: d.products.get(r.product_id)?.sku ?? null,
+  category: d.categories.get(d.products.get(r.product_id)?.category_id) ?? null,
 });
 
 // GET /api/analytics/overview?outlet_id=
@@ -38,11 +41,26 @@ router.get("/overview", auth, async (req, res) => {
   try {
     const d = await loadData(num(req.query.outlet_id, null));
     const dates = d.rows.map((r) => r.sale_date).sort();
+    const lastDay = dates[dates.length - 1] ?? null;
+    const cutoff30 = lastDay ? (() => { const dt = new Date(lastDay + "T00:00:00Z"); dt.setUTCDate(dt.getUTCDate() - 29); return dt.toISOString().slice(0, 10); })() : null;
+    const unitsLast30d = cutoff30 ? Math.round(d.rows.filter((r) => r.sale_date >= cutoff30).reduce((a, r) => a + (Number(r.qty) || 0), 0)) : 0;
+    const categorized = d.rows.map((r) => ({
+      category: d.categories.get(d.products.get(r.product_id)?.category_id) ?? null,
+      qty: r.qty, revenue: r.revenue,
+    }));
+    const byCat = byCategory(categorized);
+    let forecastAccuracyPct = null;
+    if (d.series.size) {
+      const bt = backtest(d.series);
+      if (bt.scores.weekday.wape != null) forecastAccuracyPct = Math.round((1 - bt.scores.weekday.wape) * 1000) / 10;
+    }
     res.json({
       sales_rows: d.rows.length, series: d.series.size,
-      first_day: dates[0] ?? null, last_day: dates[dates.length - 1] ?? null,
+      first_day: dates[0] ?? null, last_day: lastDay,
       days: d.series.size ? [...d.series.values()][0].dates.length : 0,
       has_prices: d.rows.some((r) => r.revenue > 0), items_with_stock: d.inv.length, model: MODEL,
+      units_last_30d: unitsLast30d, categories_tracked: byCat.length, forecast_accuracy_pct: forecastAccuracyPct,
+      trend: weeklyTrend(d.rows), by_category: byCat.slice(0, 10),
     });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });

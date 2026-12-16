@@ -1,5 +1,6 @@
 // Analytics: pure logic (forecast, alerts, weekly facts, number check, SQL guard, ask loop).
 const { buildSeries, backtest, reorder, stockAlerts, addDays } = require("../analytics/forecast");
+const { weeklyTrend, byCategory } = require("../analytics/trend");
 const { weeklyFacts, checkNumbers, parseNumbers } = require("../analytics/review");
 const { guardSql, askData, MAX_TURNS } = require("../analytics/ask");
 
@@ -44,6 +45,39 @@ describe("forecast", () => {
     expect(low.status).toBe("stockout_risk");
     expect(low.usd_at_risk).toBeGreaterThan(0);
     expect(high.status).toBe("overstock");
+  });
+});
+
+describe("trend", () => {
+  test("weeklyTrend buckets into 7-day windows from the earliest date forward", () => {
+    const rows = [
+      { sale_date: "2026-01-01", qty: 5, revenue: 10 },
+      { sale_date: "2026-01-03", qty: 3, revenue: 6 },
+      { sale_date: "2026-01-08", qty: 7, revenue: 14 }, // day 7 -> second bucket
+    ];
+    const t = weeklyTrend(rows);
+    expect(t).toEqual([
+      { week_start: "2026-01-01", qty: 8, revenue: 16 },
+      { week_start: "2026-01-08", qty: 7, revenue: 14 },
+    ]);
+  });
+
+  test("weeklyTrend returns nothing for no rows", () => {
+    expect(weeklyTrend([])).toEqual([]);
+  });
+
+  test("byCategory sums per category, biggest first, unnamed folds into Uncategorized", () => {
+    const rows = [
+      { category: "Produce", qty: 10, revenue: 20 },
+      { category: "Produce", qty: 5, revenue: 10 },
+      { category: "Dairy", qty: 30, revenue: 60 },
+      { category: null, qty: 1, revenue: 2 },
+    ];
+    expect(byCategory(rows)).toEqual([
+      { category: "Dairy", qty: 30, revenue: 60 },
+      { category: "Produce", qty: 15, revenue: 30 },
+      { category: "Uncategorized", qty: 1, revenue: 2 },
+    ]);
   });
 });
 
