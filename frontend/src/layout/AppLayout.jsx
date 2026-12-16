@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import {
-  Sparkles, Receipt, CheckSquare, Package, Truck, Bot, Settings,
+  Sparkles, Receipt, CheckSquare, Package, Truck, Bot, Settings, ChartLine,
   Sun, Moon, LogOut, ChevronDown, Menu, X,
 } from "lucide-react";
 import { api } from "../api";
@@ -15,6 +15,7 @@ const NAV = [
   { to: "/approvals",    Icon: CheckSquare, label: "Approvals", badge: true },
   { to: "/inventory",    Icon: Package,     label: "Inventory" },
   { to: "/suppliers",    Icon: Truck,       label: "Suppliers" },
+  { to: "/analytics",    Icon: ChartLine,   label: "Analytics" },
   { to: "/chat",         Icon: Bot,         label: "Ask StoreIO" },
   { to: "/settings",     Icon: Settings,    label: "Settings" },
 ];

@@ -9,6 +9,8 @@ backend/db/bills/
 evals/bills/
 *.traineddata
 *.db
+*.db-shm
+*.db-wal
 .env
 .env.*
 backend/.env
