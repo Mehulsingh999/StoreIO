@@ -9,6 +9,7 @@ const fs        = require("fs");
 const DB_PATH = process.env.DB_PATH || "/data/store.db";
 
 let _db = null;
+let _SQL = null;
 let _persistTimer = null;
 let _batchMode = false;
 
@@ -344,6 +345,7 @@ const ensureDemoColumns = () => {
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 const dbReady = initSqlJs().then(SQL => {
+  _SQL = SQL;
   _db = fs.existsSync(DB_PATH)
     ? new SQL.Database(fs.readFileSync(DB_PATH))
     : new SQL.Database();
@@ -358,4 +360,18 @@ const dbReady = initSqlJs().then(SQL => {
   return { run, get, all };
 });
 
-module.exports = { run, get, all, batch, dbReady };
+// Read-only query for AI-written SQL (Analytics "ask your data"): runs on a throwaway copy of
+// the database with query_only on, so even a query that slipped past the SQL guard can't change
+// real data. Returns { columns, rows }.
+const queryReadOnly = (sql, params = []) => {
+  const copy = new _SQL.Database(_db.export());
+  try {
+    copy.run("PRAGMA query_only = ON");
+    const res = copy.exec(sql, params);
+    return res.length ? { columns: res[0].columns, rows: res[0].values } : { columns: [], rows: [] };
+  } finally {
+    copy.close();
+  }
+};
+
+module.exports = { run, get, all, batch, dbReady, queryReadOnly };

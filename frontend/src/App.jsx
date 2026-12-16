@@ -13,6 +13,7 @@ import InventoryPage from "./pages/InventoryPage";
 import SuppliersPage from "./pages/SuppliersPage";
 import AskStoreIOPage from "./pages/AskStoreIOPage";
 import SettingsPage from "./pages/SettingsPage";
+import AnalyticsPage from "./pages/AnalyticsPage";
 
 export default function App() {
   const [user, setUser] = useState(() => {
@@ -41,6 +42,7 @@ export default function App() {
                 <Route path="/inventory" element={<InventoryPage />} />
                 <Route path="/suppliers" element={<SuppliersPage />} />
                 <Route path="/chat" element={<AskStoreIOPage />} />
+                <Route path="/analytics" element={<AnalyticsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="*" element={<Navigate to="/" />} />
               </Route>

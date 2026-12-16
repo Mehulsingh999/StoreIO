@@ -124,6 +124,13 @@ export const api = {
     }).then(r => r.json());
   },
 
+  // Analytics
+  getAnalyticsOverview: (outlet_id) => req(`/api/analytics/overview${outlet_id ? `?outlet_id=${outlet_id}` : ""}`),
+  getForecast:          (outlet_id) => req(`/api/analytics/forecast${outlet_id ? `?outlet_id=${outlet_id}` : ""}`, { timeoutMs: 60000 }),
+  getAnalyticsAlerts:   (outlet_id) => req(`/api/analytics/alerts${outlet_id ? `?outlet_id=${outlet_id}` : ""}`),
+  askAnalytics:         (question)  => req("/api/analytics/ask", { method: "POST", body: JSON.stringify({ question }), timeoutMs: 120000 }),
+  getWeeklyReview:      (outlet_id) => req("/api/analytics/review", { method: "POST", body: JSON.stringify({ outlet_id }), timeoutMs: 120000 }),
+
   // Demo data
   getDemoStatus: () => req("/api/demo/status"),
   loadDemoData:  () => req("/api/demo/load", { method: "POST" }),

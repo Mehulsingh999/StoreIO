@@ -66,6 +66,7 @@ app.use("/api/bills",     require("./routes/bills"));
 app.use("/api/agents",    require("./routes/agents"));
 app.use("/api/suppliers", require("./routes/suppliers"));
 app.use("/api/insights",  require("./routes/insights"));
+app.use("/api/analytics", require("./routes/analytics"));
 app.use("/api/dashboard", require("./routes/dashboard"));
 app.use("/api/chat",      require("./routes/chat"));
 app.use("/api/demo",      require("./routes/demo"));
